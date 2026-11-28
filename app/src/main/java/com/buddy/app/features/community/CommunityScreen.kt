@@ -1,5 +1,6 @@
 package com.buddy.app.features.community
 
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -116,8 +117,8 @@ fun CommunityScreen(
                     CommunityLogic.bigGroups(stories).forEach { (name, items) ->
                         item(key = "dest-$name") {
                             val id = CommunityLogic.destId(items)
-                            StoryRow("En $name", "${items.size} trips", items, false,
-                                     id?.let { { onOpenDestination(it, name) } }, { viewer = Triple("En $name", items, it) }, onOpenProfile)
+                            StoryRow(name, if (items.size == 1) "1 trip" else "${items.size} trips", items, false,
+                                     id?.let { { onOpenDestination(it, name) } }, { viewer = Triple(name, items, it) }, onOpenProfile)
                             Spacer(Modifier.height(36.dp))
                         }
                     }
@@ -152,17 +153,20 @@ private fun TravelersRow(travelers: List<ApiUserRef>, onOpenProfile: (String, St
             Text("${travelers.size}", style = BuddyType.FootnoteBold, color = BuddyColor.Brand,
                  modifier = Modifier.background(BuddyColor.PaleSage, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             items(travelers, key = { it.id!! }) { u ->
                 val name = CommunityLogic.capitalized(u.fullName)
                 Column(Modifier.width(72.dp).clickable { onOpenProfile(u.id!!, u.fullName, u.avatarUrl) }
                     .semantics(mergeDescendants = true) { contentDescription = "Perfil de $name" }
                     .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(70.dp).border(2.dp, BuddyColor.Brand, CircleShape).padding(3.dp), contentAlignment = Alignment.Center) {
+                    // Sin anillo de "historia" (iOS, 28 Nov 2026): tocar abre el perfil.
+                    Box(Modifier.size(64.dp).shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f),
+                            spotColor = Color.Black.copy(alpha = 0.08f))
+                        .border(1.dp, BuddyColor.Ink.copy(alpha = 0.06f), CircleShape)) {
                         Avatar(u.avatarUrl, name, 64)
                     }
-                    Text(CommunityLogic.firstName(u.fullName), style = BuddyType.Caption1, color = BuddyColor.Ink, maxLines = 1)
+                    Text(CommunityLogic.firstName(u.fullName), style = BuddyType.Footnote, color = BuddyColor.Ink, maxLines = 1)
                 }
             }
         }
@@ -174,14 +178,21 @@ private fun StoryRow(title: String, subtitle: String, items: List<ApiJourney>, s
                      onOpenMap: (() -> Unit)?, onOpenStory: (ApiJourney) -> Unit,
                      onOpenProfile: (String, String?, String?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // "En <destino>" abre el mapa de ese destino (iOS).
-        Column(Modifier.padding(horizontal = Edge).then(if (onOpenMap != null) Modifier.clickable(onClick = onOpenMap) else Modifier),
-               verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Título y subtítulo; "Ver todo" abre el mapa del destino (iOS, 28 Nov 2026).
+        Row(Modifier.padding(horizontal = Edge).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = BuddyType.Title3, color = BuddyColor.Brand, modifier = Modifier.semantics { heading() })
-                if (onOpenMap != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Abrir el mapa", tint = BuddyColor.Brand, modifier = Modifier.size(18.dp))
+                Text(subtitle, style = BuddyType.Footnote, color = BuddyColor.InkMuted)
             }
-            Text(subtitle, style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+            if (onOpenMap != null) Row(
+                Modifier.defaultMinSize(minHeight = 48.dp).clickable(onClick = onOpenMap)
+                    .semantics(mergeDescendants = true) { contentDescription = "Ver todo en $title" }
+                    .padding(start = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Ver todo", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.Brand, modifier = Modifier.size(18.dp))
+            }
         }
         val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
         com.buddy.app.core.designsystem.components.FollowViewer(rowState) { k ->
@@ -206,7 +217,16 @@ private fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, on
         Box(Modifier.width(200.dp).height(250.dp).background(BuddyColor.PaleSage)
             .then(com.buddy.app.core.designsystem.components.photoSourceModifier(keyPrefix + j.id)).clickable(onClick = onOpen)
             .semantics { contentDescription = "Trip de $author en $place" }) {
-            AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // Misma foto 4:5 en todas: la portada sin el margen claro de la página (iOS).
+            if (cover != null) AsyncImage(
+                model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
+                    .data(cover).transformations(TrimPageMargin).crossfade(true).build(),
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(BuddyColor.PaleSage, BuddyColor.SageTint)))) {
+                Text(place, style = BuddyType.Title3, color = BuddyColor.Brand, maxLines = 3,
+                     modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
+            }
             if (showsPlace) {
                 Row(Modifier.padding(10.dp).height(28.dp).background(BuddyColor.Surface, CircleShape).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -222,7 +242,7 @@ private fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, on
         }
         val uid = j.users?.id
         Row(Modifier.fillMaxWidth().then(if (uid != null) Modifier.clickable { onOpenProfile(uid, j.users?.fullName, j.users?.avatarUrl) } else Modifier)
-            .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            .height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(j.users?.avatarUrl, author, 26)
             Text(author, style = BuddyType.FootnoteBold, color = BuddyColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -269,3 +289,42 @@ private fun Empty() {
     }
 }
 
+
+
+/**
+ * Recorta el margen claro y uniforme alrededor de la foto de una portada (el
+ * papel de la página del álbum), como iOS UIImage.trimmingPageMargin. Si no hay
+ * margen claro o el recorte queda muy pequeño, la deja igual.
+ */
+private object TrimPageMargin : coil.transform.Transformation {
+    override val cacheKey = "trimPageMargin-v1"
+    override suspend fun transform(input: android.graphics.Bitmap, size: coil.size.Size): android.graphics.Bitmap {
+        val w = 64; val h = maxOf(1, w * input.height / input.width)
+        val small = android.graphics.Bitmap.createScaledBitmap(input, w, h, true)
+        val px = IntArray(w * h); small.getPixels(px, 0, w, 0, 0, w, h)
+        fun r(c: Int) = (c shr 16) and 0xFF
+        fun g(c: Int) = (c shr 8) and 0xFF
+        fun b(c: Int) = c and 0xFF
+        val bg = px[0]
+        if (r(bg) + g(bg) + b(bg) <= 600) return input
+        fun paper(x: Int, y: Int): Boolean { val c = px[y * w + x]
+            return kotlin.math.abs(r(c) - r(bg)) + kotlin.math.abs(g(c) - g(bg)) + kotlin.math.abs(b(c) - b(bg)) < 36 }
+        fun rowPaper(y: Int) = (0 until w).count { paper(it, y) } > w * 9 / 10
+        fun colPaper(x: Int, y0: Int, y1: Int) = (y0..y1).count { paper(x, it) } > (y1 - y0 + 1) * 9 / 10
+        var top = 0; var bottom = h - 1
+        while (top < bottom && rowPaper(top)) top++
+        while (bottom > top && rowPaper(bottom)) bottom--
+        var left = 0; var right = w - 1
+        while (left < right && colPaper(left, top, bottom)) left++
+        while (right > left && colPaper(right, top, bottom)) right--
+        left = minOf(left + 2, right); right = maxOf(right - 2, left)
+        top = minOf(top + 2, bottom); bottom = maxOf(bottom - 2, top)
+        val fw = (right - left + 1).toDouble() / w; val fh = (bottom - top + 1).toDouble() / h
+        if (fw * fh >= 0.85 || fw <= 0.15 || fh <= 0.15) return input
+        val sx = input.width.toDouble() / w; val sy = input.height.toDouble() / h
+        val x0 = (left * sx).toInt(); val y0 = (top * sy).toInt()
+        val cw = minOf(input.width - x0, ((right - left + 1) * sx).toInt())
+        val ch = minOf(input.height - y0, ((bottom - top + 1) * sy).toInt())
+        return android.graphics.Bitmap.createBitmap(input, x0, y0, cw, ch)
+    }
+}
