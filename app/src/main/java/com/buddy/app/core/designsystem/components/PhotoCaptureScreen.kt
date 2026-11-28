@@ -22,6 +22,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,6 +38,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import android.view.HapticFeedbackConstants
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -58,13 +70,30 @@ fun PhotoCaptureScreen(maxCount: Int = 1, onDismiss: () -> Unit, onPick: (List<a
     }
     var asked by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
+    // Varias fotos (Keyla, 28 Nov 2026, como iOS): la cámara sigue abierta, las fotos
+    // tomadas y las de la galería se juntan en una tira y se terminan con "Listo".
+    val continuous = maxCount > 1
+    val shots = remember { mutableStateListOf<android.net.Uri>() }
+    val remaining = maxCount - shots.size
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    val flash = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    fun finish(extra: List<android.net.Uri> = emptyList()) {
+        val all = (shots + extra).take(maxCount)
+        shots.clear()
+        if (all.isNotEmpty()) onPick(all)
+        onDismiss()
+    }
+    fun close() { if (shots.isEmpty()) onDismiss() else confirmDiscard = true }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; asked = true }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
     val single = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) { onPick(listOf(uri)); onDismiss() }
     }
     val multi = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxOf(2, maxCount))) { uris ->
-        if (uris.isNotEmpty()) { onPick(uris.take(maxCount)); onDismiss() }
+        // La galería se suma a la tira; la cámara sigue abierta.
+        if (uris.isNotEmpty()) shots.addAll(uris.take(maxCount - shots.size))
     }
     fun openGallery() {
         val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -76,15 +105,19 @@ fun PhotoCaptureScreen(maxCount: Int = 1, onDismiss: () -> Unit, onPick: (List<a
         if (!hasCamera || (asked && !granted)) openGallery()
     }
     val controller = remember {
-        LifecycleCameraController(ctx).apply { setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE) }
+        LifecycleCameraController(ctx).apply {
+            setEnabledUseCases(LifecycleCameraController.IMAGE_CAPTURE)
+            // Disparo rápido: prioriza la latencia del obturador.
+            imageCaptureMode = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+        }
     }
     DisposableEffect(granted) {
         if (granted && hasCamera) controller.bindToLifecycle(owner)
         onDispose { controller.unbind() }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BackHandler { onDismiss() }
+    Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BackHandler { close() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (granted && hasCamera) {
                 AndroidView(factory = { c -> PreviewView(c).apply { this.controller = controller } }, modifier = Modifier.fillMaxSize())
@@ -104,34 +137,69 @@ fun PhotoCaptureScreen(maxCount: Int = 1, onDismiss: () -> Unit, onPick: (List<a
             }
             Box(
                 Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 40.dp).size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
-                    .clickable(onClick = onDismiss).semantics { contentDescription = "Cerrar" },
+                    .clickable { close() }.semantics { contentDescription = "Cerrar" },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Close, null, tint = Color.White) }
+            if (shots.isNotEmpty()) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 16.dp, top = 40.dp).height(44.dp)
+                        .clip(RoundedCornerShape(50)).background(Color.White).clickable { finish() }
+                        .padding(horizontal = 18.dp).semantics { contentDescription = "Listo, ${shots.size} fotos" },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Listo (${shots.size})", color = Color(0xFF1F2A24), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+            }
 
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+            if (shots.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    shots.forEach { uri ->
+                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))) {
+                            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(3.dp).size(22.dp).clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.6f)).clickable { shots.remove(uri) }
+                                    .semantics { contentDescription = "Quitar foto" },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
+                        }
+                    }
+                }
+            }
             Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 56.dp),
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 56.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(
                     Modifier.size(72.dp, 60.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.35f))
-                        .clickable { openGallery() }.semantics { contentDescription = "Elegir de la galería" },
+                        .clickable(enabled = remaining > 0) { openGallery() }.semantics { contentDescription = "Elegir de la galería" },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(Icons.Outlined.PhotoLibrary, null, tint = Color.White)
                     Text("Galería", color = Color.White, fontSize = 12.sp)
                 }
-                val ready = granted && hasCamera && !capturing
+                val ready = granted && hasCamera && !capturing && remaining > 0
                 Box(
                     Modifier.size(78.dp).border(4.dp, Color.White.copy(alpha = if (ready) 1f else 0.4f), CircleShape).padding(7.dp)
                         .clip(CircleShape).background(Color.White.copy(alpha = if (ready) 1f else 0.4f))
                         .clickable(enabled = ready) {
+                            // Vibración y destello AL TOCAR, sin esperar a que se guarde (Keyla, 28 Nov 2026).
+                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            scope.launch { flash.snapTo(0.55f); flash.animateTo(0f, tween(180)) }
                             capturing = true
                             val file = File(ctx.cacheDir, "captura_${System.currentTimeMillis()}.jpg")
                             controller.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(),
                                 ContextCompat.getMainExecutor(ctx),
                                 object : ImageCapture.OnImageSavedCallback {
                                     override fun onImageSaved(r: ImageCapture.OutputFileResults) {
-                                        capturing = false; onPick(listOf(android.net.Uri.fromFile(file))); onDismiss()
+                                        capturing = false
+                                        val uri = android.net.Uri.fromFile(file)
+                                        if (continuous) {
+                                            shots.add(uri)
+                                            if (shots.size >= maxCount) finish()
+                                        } else { onPick(listOf(uri)); onDismiss() }
                                     }
                                     override fun onError(e: ImageCaptureException) { capturing = false }
                                 })
@@ -146,7 +214,18 @@ fun PhotoCaptureScreen(maxCount: Int = 1, onDismiss: () -> Unit, onPick: (List<a
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Outlined.Cameraswitch, null, tint = Color.White.copy(alpha = if (granted && hasCamera) 1f else 0.4f)) }
             }
-            if (capturing) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+            }
+            // Destello del obturador.
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value)))
+            if (confirmDiscard) {
+                AlertDialog(
+                    onDismissRequest = { confirmDiscard = false },
+                    containerColor = Color.White,
+                    title = { Text(if (shots.size == 1) "¿Descartar la foto?" else "¿Descartar las ${shots.size} fotos?") },
+                    confirmButton = { TextButton(onClick = { confirmDiscard = false; shots.clear(); onDismiss() }) { Text("Descartar", color = Color(0xFFC0392B)) } },
+                    dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Seguir tomando fotos") } },
+                )
+            }
         }
     }
 }

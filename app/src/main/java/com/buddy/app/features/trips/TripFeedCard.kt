@@ -70,6 +70,34 @@ import java.time.temporal.ChronoUnit
  * fila del buddy. El editor de collage (Memoir) llega en su propia fase —
  * onEdit queda enganchado para conectarlo ahí.
  */
+/** Trip borrador en el teléfono (Keyla, 28 Nov 2026, como iOS): "Nuevo trip" abre
+ *  la cámara sin pedir el lugar; el lugar se elige al publicar. */
+object TripDraft {
+    private const val PREFS = "trip_draft"
+    fun isDraft(id: String) = id.startsWith("draft-")
+    fun id(ctx: android.content.Context): String? =
+        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString("id", null)
+    fun journey(id: String) = com.buddy.app.core.data.model.ApiJourney(id = id, status = "active")
+    fun currentOrNew(ctx: android.content.Context): com.buddy.app.core.data.model.ApiJourney {
+        val existing = id(ctx)
+        if (existing != null) return journey(existing)
+        val newId = "draft-" + java.util.UUID.randomUUID().toString()
+        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString("id", newId).apply()
+        return journey(newId)
+    }
+    /** El borrador como trip en curso, solo si ya tiene fotos. */
+    fun withPhotos(ctx: android.content.Context): com.buddy.app.core.data.model.ApiJourney? {
+        val id = id(ctx) ?: return null
+        val has = com.buddy.app.features.trips.memoir.MemoirPersistence(ctx.applicationContext).load(id).any { it.itemSnapshots.isNotEmpty() }
+        return if (has) journey(id) else null
+    }
+    fun clear(ctx: android.content.Context, deleteFiles: Boolean) {
+        val id = id(ctx)
+        if (deleteFiles && id != null) com.buddy.app.features.trips.memoir.MemoirPersistence(ctx.applicationContext).deleteAll(id)
+        ctx.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().clear().apply()
+    }
+}
+
 @Composable
 fun TripFeedCard(
     journey: ApiJourney,
@@ -110,6 +138,34 @@ fun TripFeedCard(
     }
     // Eliminar portada — espejo de deleteTarget + deletePage(at:) en iOS
     val scope = rememberCoroutineScope()
+    // "Agregar fotos" directo al trip (Keyla, 28 Nov 2026, como iOS): cada foto
+    // queda como un momento a página completa, guardado al instante; el editor
+    // es opcional (tocar el momento).
+    var isAddingPhotos by remember { mutableStateOf(false) }
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
+    val quickAdd = com.buddy.app.core.designsystem.components.rememberPhotoCapture(10) { uris ->
+        if (uris.isEmpty()) return@rememberPhotoCapture
+        scope.launch {
+            isAddingPhotos = true
+            val maxPx = com.buddy.app.features.trips.memoir.CanvasState.MAX_IMAGE_PX
+            val bitmaps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.mapNotNull { uri -> runCatching { decodeScaled(context, uri, maxPx) }.getOrNull() }
+            }
+            val book = com.buddy.app.features.trips.memoir.TripBookState(journey.id, persistence, scope)
+            // El libro nuevo trae una página vacía de relleno: no dejarla delante.
+            if (book.pages.size == 1 && book.pages[0].itemSnapshots.isEmpty()) book.pages.clear()
+            val w = com.buddy.app.features.trips.memoir.MemoirPage.width(screenWidthDp)
+            val h = com.buddy.app.features.trips.memoir.MemoirPage.HEIGHT_DP
+            for (bmp in bitmaps) {
+                book.addPage()
+                book.editingCanvas.canvasW = w
+                book.editingCanvas.canvasH = h
+                book.editingCanvas.addPhoto(bmp)
+                book.exitEdit(w, h)
+            }
+            isAddingPhotos = false
+        }
+    }
     val haptic = LocalHapticFeedback.current
     var deleteTarget by remember { mutableStateOf<Int?>(null) }
     fun deletePageAt(index: Int) {
@@ -195,9 +251,12 @@ fun TripFeedCard(
             headerTrailing?.invoke()
         }
 
+        if (isAddingPhotos) {
+            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = BuddyColor.Brand)
+        }
         // ── Canvas de momentos ────────────────────────────────────────────
         if (pages.isEmpty()) {
-            EmptyCanvas(journey, destName, enabled = !isCompleted, onTap = { onEdit(-1) })
+            EmptyCanvas(journey, destName, enabled = !isCompleted, onTap = { quickAdd() })
         } else {
             val pagerState = rememberPagerState(pageCount = { pages.size + if (isCompleted) 0 else 1 })
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { index ->
@@ -217,7 +276,7 @@ fun TripFeedCard(
                             .aspectRatio(canvasAspect()),
                     )
                 } else {
-                    AddMomentSlide(journey, onTap = { onEdit(-1) })
+                    AddMomentSlide(journey, onTap = { quickAdd() })
                 }
             }
             // Page dots
@@ -467,7 +526,7 @@ private fun AddMomentSlide(journey: ApiJourney, onTap: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             DashedPlusCircle(56.dp)
-            Text("Agregar otro momento", style = BuddyType.FootnoteBold, color = Color.White)
+            Text("Agregar fotos", style = BuddyType.FootnoteBold, color = Color.White)
         }
     }
 }
@@ -520,4 +579,22 @@ private fun daysUntil(iso: String?): Int? = parseDate(iso)?.let { ChronoUnit.DAY
 private fun parseDate(iso: String?): LocalDate? = iso?.let {
     runCatching { OffsetDateTime.parse(it).toLocalDate() }.getOrNull()
         ?: runCatching { LocalDate.parse(it.take(10)) }.getOrNull()
+}
+
+
+/** Decodifica una foto ya reducida (sin abrirla a tamaño completo). */
+private fun decodeScaled(context: android.content.Context, uri: android.net.Uri, maxPx: Int): android.graphics.Bitmap {
+    return if (android.os.Build.VERSION.SDK_INT >= 28) {
+        android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+            d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > maxPx) {
+                val k = maxPx.toFloat() / longest
+                d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+            }
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        android.provider.MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+    }
 }

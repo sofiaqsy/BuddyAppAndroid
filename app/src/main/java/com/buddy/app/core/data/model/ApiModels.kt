@@ -79,6 +79,10 @@ data class ApiDestinationRef(
 data class ApiJourney(
     val id: String,
     val title: String? = null,
+    /** Descripción opcional del trip (máx. 280 en la app). */
+    val description: String? = null,
+    /** Sitios destacados del trip, en el orden elegido. */
+    @SerialName("spot_names") val spotNames: List<String>? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     val status: String,
     @SerialName("is_public") val isPublic: Boolean? = null,

@@ -36,6 +36,8 @@ class TripBookState(
     var isLoadingPage by mutableStateOf(false)
 
     private val vmCache = mutableMapOf<String, CanvasState>()
+    /** Página creada al abrir el editor: si se sale sin fotos se descarta (como iOS). */
+    private var pageAddedThisSession: String? = null
 
     init {
         pages.addAll(persistence.load(journeyId))
@@ -46,11 +48,29 @@ class TripBookState(
     // ── Enter / Exit edit ────────────────────────────────────────────────────
 
     fun enterEdit(index: Int) {
+        pageAddedThisSession = null
         currentPageIndex = index
         isEditing = true
         val id = pages[index].id
         vmCache[id]?.let { editingCanvas = it; return }
         loadPage(index)
+    }
+
+    /** Portadas para la pre-visualización al publicar (como iOS, 28 Nov 2026). */
+    fun previewPages(): List<String> {
+        val currentId = pages.getOrNull(currentPageIndex)?.id
+        return pages.mapNotNull { page ->
+            val live = if (page.id == currentId && isEditing) editingCanvas else vmCache[page.id]
+            val fresh = live?.takeIf { it.canvasW > 0f }?.let { c ->
+                persistence.generateThumbnail(c.sortedItems, c.backgroundBitmap, c.backgroundRGBA,
+                    c.canvasW, c.canvasH, page.id, journeyId)
+            }
+            (fresh ?: page.thumbnailFileName)?.let { f ->
+                persistence.thumbnailFile(f, journeyId).takeIf { it.exists() }
+                    // La versión en la URL evita que Coil muestre una miniatura vieja.
+                    ?.let { "file://${it.absolutePath}?v=${it.lastModified()}" }
+            }
+        }
     }
 
     fun exitEdit(canvasW: Float, canvasH: Float) {
@@ -60,6 +80,15 @@ class TripBookState(
         }
         vmCache[pages[currentPageIndex].id] = editingCanvas
         flushCacheToDisk()
+        // Espejo de discardAddedPageIfEmpty (iOS): la página nueva sin fotos no queda.
+        pageAddedThisSession?.let { id ->
+            val idx = pages.indexOfFirst { it.id == id }
+            if (idx >= 0 && pages.size > 1 && pages[idx].itemSnapshots.isEmpty()) {
+                pages.removeAt(idx)
+                if (currentPageIndex >= pages.size) currentPageIndex = pages.size - 1
+            }
+        }
+        pageAddedThisSession = null
         vmCache.clear()
         isEditing = false
         saveAsync()
@@ -116,6 +145,7 @@ class TripBookState(
             newCanvas.backgroundBitmap = persistence.loadBackground(stripFile, journeyId)
         }
         pages.add(newPage)
+        pageAddedThisSession = newPage.id
         currentPageIndex = pages.size - 1
         vmCache[newPage.id] = newCanvas
         editingCanvas = newCanvas

@@ -92,6 +92,8 @@ fun BuddyRoot() {
     /** "Mis trips" (Yo): los trips propios viven aquí desde que la pestaña
      *  pasó a ser Comunidad (Keyla, 19-20 Nov 2026, igual que iOS). */
     var misTripsOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
+    // Trip en curso abierto en su editor (Keyla, 28 Nov 2026): Agregar · Guardar · Publicar.
+    var workspaceJourney by androidx.compose.runtime.remember { mutableStateOf<com.buddy.app.core.data.model.ApiJourney?>(null) }
 
     // Mismo ViewModel (scope de Activity) que usa el tab Conexiones —
     // el badge refleja chatStore.totalUnread como en iOS.
@@ -153,6 +155,16 @@ fun BuddyRoot() {
     // Editor abierto → pantalla completa SIN tab bar ni chrome (como iOS:
     // .toolbar(.hidden) + ignoresSafeArea). Flujo idéntico a TripEditorSheet:
     // del tap en "Tu historia empieza aquí" se entra DIRECTO al editor.
+    workspaceJourney?.let { journey ->
+        com.buddy.app.features.trips.memoir.TripEditorSheet(
+            journey = journey,
+            initialPage = -1,
+            isTripWorkspace = true,
+            onTripPublished = { tripsVm.load() },
+            onDismiss = { workspaceJourney = null; tripsVm.load() },
+        )
+        return
+    }
     bookJourney?.let { (journey, initialPage, isStandaloneShare) ->
         com.buddy.app.features.trips.memoir.TripEditorSheet(
             journey = journey,
@@ -316,6 +328,7 @@ fun BuddyRoot() {
             ) else YoScreen(
                 modifier,
                 onOpenTrips = { misTripsOpen = true },
+                onOpenTripEditor = { workspaceJourney = it },
                 onRecommendPlace = { card ->
                     val destId = card.destinationId
                     if (destId != null) {
@@ -394,6 +407,7 @@ fun BuddyRoot() {
                     Modifier,
                     embedded = true,
                 onTripCancelled = { misTripsOpen = false },
+                onOpenTripEditor = { misTripsOpen = false; workspaceJourney = it },
                 onOpenPlace = { card ->
                     val destId = card.destinationId
                     if (destId != null) {

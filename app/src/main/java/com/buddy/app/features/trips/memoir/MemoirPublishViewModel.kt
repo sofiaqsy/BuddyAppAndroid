@@ -23,7 +23,7 @@ class MemoirPublishViewModel @Inject constructor(
     private val api: HomeApi,
 ) : ViewModel() {
 
-    suspend fun publish(journey: ApiJourney, pages: List<CollagePage>, persistence: MemoirPersistence) {
+    suspend fun publish(journey: ApiJourney, pages: List<CollagePage>, persistence: MemoirPersistence): Boolean =
         withContext(Dispatchers.IO) {
             try {
                 val parts = pages.flatMapIndexed { index, page ->
@@ -52,11 +52,12 @@ class MemoirPublishViewModel @Inject constructor(
                     runCatching { api.publishTrip(it, PublishBody(status = "completed", isPublic = true)) }
                 }
                 Log.d(TAG, "journey ${journey.id.take(8)} published")
+                true
             } catch (e: Exception) {
                 Log.e(TAG, "publish failed", e)
+                false
             }
         }
-    }
 
     companion object { private const val TAG = "MemoirPublish" }
 }

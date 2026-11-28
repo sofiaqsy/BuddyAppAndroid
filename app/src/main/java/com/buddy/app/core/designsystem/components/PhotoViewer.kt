@@ -101,6 +101,8 @@ data class ViewerHeader(
     /** Productos (iOS, 23 Nov 2026): título y "S/ 20 · 250 g · 2 de 13" sin
      *  avatar ni barras; el número y las miniaturas cuentan TODAS las fotos. */
     val plain: Boolean = false,
+    /** Descripción del trip, abajo sobre las miniaturas (Keyla, 28 Nov 2026). */
+    val caption: String? = null,
 )
 
 object ViewerPages {
@@ -383,6 +385,15 @@ fun PhotoViewer(
                 onClose = ::close,
             )
             Spacer(Modifier.weight(1f))
+            val caption = header.caption?.trim().orEmpty()
+            if (caption.isNotEmpty() && !zoomed) {
+                Text(
+                    caption, fontSize = 15.sp, color = Color.White, maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))))
+                        .padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 8.dp),
+                )
+            }
             if (header.plain && pages.size > 1 && !zoomed) {
                 Thumbs(pages, pager.currentPage) { n -> goTo(n) }
             } else if (!header.plain && groupPages.size > 1 && !zoomed) {

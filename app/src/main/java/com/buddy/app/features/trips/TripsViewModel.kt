@@ -34,7 +34,22 @@ class TripsViewModel @Inject constructor(
     private val matchingRepo: com.buddy.app.features.matching.data.MatchingRepository,
     private val sse: com.buddy.app.core.network.SseClient,
     private val locationProvider: com.buddy.app.core.location.LocationProvider,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+
+    // Última lista de trips en el teléfono (Keyla, 28 Nov 2026, como el disco de
+    // JourneysStore en iOS): sin señal, "Editar trip" sigue llevando al trip en
+    // curso y sus fotos guardadas, en vez de ofrecer crear otro.
+    private val cachePrefs by lazy { appContext.getSharedPreferences("trips_cache", android.content.Context.MODE_PRIVATE) }
+    private val cacheJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; explicitNulls = false }
+    private fun saveCache(list: List<ApiJourney>) = runCatching {
+        cachePrefs.edit().putString("journeys", cacheJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(ApiJourney.serializer()), list)).apply()
+    }
+    private fun readCache(): List<ApiJourney> = runCatching {
+        cachePrefs.getString("journeys", null)?.let {
+            cacheJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(ApiJourney.serializer()), it)
+        }
+    }.getOrNull() ?: emptyList()
 
     data class TripsState(
         val isLoading: Boolean = true,
@@ -64,6 +79,11 @@ class TripsViewModel @Inject constructor(
         val lugarElegido: com.buddy.app.features.home.data.ApiNearbySpot? = null,
         /** Lugar nuevo nombrado en el mapa: se crea recién al publicar con fotos (iOS, 26 Nov 2026). */
         val nuevoLugar: NuevoLugar? = null,
+        /** "Recomienda un lugar" en una sola pantalla (iOS, 28 Nov 2026): mientras
+         *  está abierto, lo elegido en la hoja vuelve al formulario. */
+        val recomendarFormOpen: Boolean = false,
+        val formSpot: com.buddy.app.features.home.data.ApiNearbySpot? = null,
+        val formNuevo: NuevoLugar? = null,
         val spotCategories: List<com.buddy.app.features.home.data.ApiSpotCategoryRef> = emptyList(),
         val isSharingLugar: Boolean = false,
         val shareLugarError: String? = null,
@@ -122,6 +142,7 @@ class TripsViewModel @Inject constructor(
             try {
                 travelerRepo.ensureSession()
                 val journeys = tripRepo.myJourneys("trips:load")
+                saveCache(journeys)
                 // Match activo para la fila del buddy (como activeMatch en iOS)
                 val hasActive = journeys.any { it.tripId != null && it.status == "active" }
                 val activeMatch = if (hasActive) {
@@ -139,7 +160,8 @@ class TripsViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "load failed", e)
-                _state.update { it.copy(isLoading = false) }
+                val cached = if (_state.value.journeys.isEmpty()) readCache() else emptyList()
+                _state.update { if (cached.isNotEmpty()) it.copy(isLoading = false, journeys = cached) else it.copy(isLoading = false) }
             }
         }
     }
@@ -275,10 +297,55 @@ class TripsViewModel @Inject constructor(
             }
             // Nada se crea todavía: el lugar y la recomendación nacen al publicar
             // con fotos. Antes quedaba un lugar vacío si no se subía ninguna (Keyla, 26 Nov 2026).
+            val nuevo = NuevoLugar(nombre.trim(), categoriaId, loc.lat, loc.lng)
             _state.update {
-                it.copy(isSharingLugar = false, showShareLugarSheet = false,
-                    nuevoLugar = NuevoLugar(nombre.trim(), categoriaId, loc.lat, loc.lng))
+                if (it.recomendarFormOpen) it.copy(isSharingLugar = false, showShareLugarSheet = false, formNuevo = nuevo, formSpot = null)
+                else it.copy(isSharingLugar = false, showShareLugarSheet = false, nuevoLugar = nuevo)
             }
+        }
+    }
+
+    fun openRecomendarForm() {
+        _state.update { it.copy(recomendarFormOpen = true, formSpot = null, formNuevo = null) }
+        prefetchNearby()
+    }
+    /** Tocar un cercano en el formulario lo elige; tocarlo otra vez lo quita. */
+    fun toggleFormSpot(spot: com.buddy.app.features.home.data.ApiNearbySpot) = _state.update {
+        if (it.formSpot?.id == spot.id) it.copy(formSpot = null) else it.copy(formSpot = spot, formNuevo = null)
+    }
+    fun closeRecomendarForm() = _state.update { it.copy(recomendarFormOpen = false, formSpot = null, formNuevo = null) }
+
+    /** "Recomendar" del formulario: crea el lugar (si es nuevo) y la recomendación
+     *  con su comentario, sube las fotos y la publica. */
+    fun publicarRecomendacion(jpegs: List<ByteArray>, comentario: String, done: (Boolean) -> Unit) {
+        val s = _state.value
+        viewModelScope.launch {
+            val ok = runCatching {
+                val (spotId, lat, lng) = when {
+                    s.formSpot != null -> Triple(s.formSpot.id, s.formSpot.lat, s.formSpot.lng)
+                    s.formNuevo != null -> {
+                        val n = s.formNuevo
+                        val spot = api.proposeSpot(com.buddy.app.features.home.data.ProposeSpotBody(
+                            name = n.nombre, lat = n.lat, lng = n.lng, categoryId = n.categoriaId))
+                        Triple(spot.id, n.lat, n.lng)
+                    }
+                    else -> error("sin lugar")
+                }
+                val journey = api.createJourney(com.buddy.app.features.home.data.CreateJourneyBody(
+                    spotId = spotId, lat = lat, lng = lng, attachToTrip = false,
+                    description = comentario.trim().ifEmpty { null }))
+                val parts = jpegs.flatMapIndexed { i, jpg ->
+                    listOf(
+                        okhttp3.MultipartBody.Part.createFormData("page_$i", "page_$i.jpg",
+                            okhttp3.RequestBody.create(okhttp3.MediaType.Companion.run { "image/jpeg".toMediaType() }, jpg)),
+                        okhttp3.MultipartBody.Part.createFormData("client_page_id_$i", java.util.UUID.randomUUID().toString()),
+                    )
+                }
+                api.uploadJourneyPages(journey.id, parts)
+                api.publishJourney(journey.id, com.buddy.app.features.home.data.PublishBody(status = "completed", isPublic = true))
+            }.onFailure { Log.e(TAG, "publicarRecomendacion failed", it) }.isSuccess
+            if (ok) closeRecomendarForm()
+            done(ok)
         }
     }
 
@@ -318,6 +385,10 @@ class TripsViewModel @Inject constructor(
      */
     fun pickSpot(spot: com.buddy.app.features.home.data.ApiNearbySpot) {
         Log.d(TAG, "lugar elegido ${spot.id.take(8)} — sin crear nada todavía")
+        if (_state.value.recomendarFormOpen) {
+            _state.update { it.copy(showShareLugarSheet = false, formSpot = spot, formNuevo = null) }
+            return
+        }
         _state.update { it.copy(showShareLugarSheet = false, lugarElegido = spot) }
     }
 

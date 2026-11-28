@@ -216,10 +216,16 @@ data class CreateJourneyBody(
      *  spot como place_id, el backend seguía la rama de "place" y reventaba con
      *  500 al no existir esa fila. */
     @kotlinx.serialization.SerialName("spot_id") val spotId: String? = null,
+    /** Sitios destacados al publicar (varios, solo etiquetas; no cambian el trip). */
+    @kotlinx.serialization.SerialName("spot_ids") val spotIds: List<String>? = null,
+    /** Sitios escritos a mano que no existen en Buddy (solo texto del trip). */
+    @kotlinx.serialization.SerialName("spot_labels") val spotLabels: List<String>? = null,
     @kotlinx.serialization.SerialName("osm_id") val osmId: String? = null,
     val lat: Double? = null,
     val lng: Double? = null,
     val title: String? = null,
+    /** Descripción opcional del trip (máx. 300), se pide al publicar. */
+    val description: String? = null,
     @kotlinx.serialization.SerialName("arrival_at") val arrivalAt: String? = null,
     @kotlinx.serialization.SerialName("knows_how_to_get") val knowsHowToGet: Boolean? = null,
     @kotlinx.serialization.SerialName("has_lodging") val hasLodging: Boolean? = null,

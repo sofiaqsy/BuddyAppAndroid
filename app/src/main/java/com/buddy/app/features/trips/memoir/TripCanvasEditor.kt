@@ -128,6 +128,16 @@ fun TripCanvasEditor(
      * "Guardar" y además publicar sería mentir sobre el alcance de ese toque.
      */
     publicaAlGuardar: Boolean = false,
+    /** Trip en curso (Keyla, 28 Nov 2026): el editor es la pantalla del trip —
+     *  "Guardar" deja el borrador y "Publicar" (con confirmación) publica. */
+    onPublishTrip: (() -> Unit)? = null,
+    /** Abrir la cámara al entrar si la página está vacía. */
+    autoOpenCamera: Boolean = false,
+    /** Sin sesión verificada: antes de publicar, iniciar sesión. */
+    signInBeforePublish: Boolean = false,
+    onSignIn: () -> Unit = {},
+    /** Borrador: al confirmar se elige el lugar (Keyla, 28 Nov 2026). */
+    onChoosePlace: (() -> Unit)? = null,
 ) {
     val canvas = book.editingCanvas
     val context = LocalContext.current
@@ -148,6 +158,16 @@ fun TripCanvasEditor(
     canvas.canvasH = pageH
 
     var activePanel by remember { mutableStateOf(ActivePanel.NONE) }
+    var showPublishConfirm by remember { mutableStateOf(false) }
+    var showNothingToPublish by remember { mutableStateOf(false) }
+    var showSignIn by remember { mutableStateOf(false) }
+    // Al terminar de iniciar sesión, seguir con la confirmación de publicar.
+    androidx.compose.runtime.LaunchedEffect(signInBeforePublish) {
+        if (!signInBeforePublish && showSignIn) {
+            showSignIn = false
+            if (onChoosePlace != null) onChoosePlace() else showPublishConfirm = true
+        }
+    }
     var showFreeCrop by remember { mutableStateOf(false) }
 
     // Espejo de onChange(vm.selectedItemId): deselección → cerrar panel
@@ -163,8 +183,14 @@ fun TripCanvasEditor(
                 uris.mapNotNull { uri ->
                     runCatching {
                         val bmp = if (Build.VERSION.SDK_INT >= 28) {
-                            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+                            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
                                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                                // Decodificar ya reducida (Keyla, 28 Nov 2026): no abrir la foto completa.
+                                val longest = maxOf(info.size.width, info.size.height)
+                                if (longest > CanvasState.MAX_IMAGE_PX) {
+                                    val k = CanvasState.MAX_IMAGE_PX.toFloat() / longest
+                                    d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+                                }
                             }
                         } else {
                             @Suppress("DEPRECATION")
@@ -175,6 +201,12 @@ fun TripCanvasEditor(
                 }
             }
             bitmaps.forEach { canvas.addPhoto(it) }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(autoOpenCamera) {
+        if (autoOpenCamera && canvas.items.isEmpty()) {
+            kotlinx.coroutines.delay(450)
+            if (canvas.items.isEmpty()) photoPicker()
         }
     }
     // Cámara a resolución completa — espejo de UIImagePickerController(.camera)
@@ -457,16 +489,28 @@ fun TripCanvasEditor(
                     activePanel = ActivePanel.NONE; book.navigateToPrevious()
                 }
                 PillDivider()
-                PillAction(Icons.Filled.PhotoCamera, "Cámara") {
-                    activePanel = ActivePanel.NONE; launchCamera()
-                }
-                PillDivider()
-                PillAction(Icons.Filled.AddPhotoAlternate, "Galería") {
+                // Un solo botón (Keyla, 28 Nov 2026, como iOS): la cámara con la galería
+                // en la misma pantalla; se juntan fotos tomadas y de la galería.
+                PillAction(Icons.Filled.AddPhotoAlternate, "Agregar fotos", width = if (onPublishTrip == null) 136.dp else 96.dp) {
                     activePanel = ActivePanel.NONE
                     photoPicker()
                 }
                 PillDivider()
-                PillAction(
+                if (onPublishTrip != null) {
+                    PillAction(Icons.Filled.CheckCircle, "Guardar") {
+                        activePanel = ActivePanel.NONE; book.exitEdit(pageW, pageH)
+                    }
+                    PillDivider()
+                    PillAction(Icons.Filled.ArrowCircleUp, "Publicar", tint = BuddyColor.Brand) {
+                        activePanel = ActivePanel.NONE
+                        val hasContent = canvas.items.isNotEmpty() || book.pages.any { it.itemSnapshots.isNotEmpty() }
+                        if (!hasContent) showNothingToPublish = true
+                        else if (signInBeforePublish) showSignIn = true
+                        // Borrador: la pantalla del lugar con "Publicar trip" ya confirma (Keyla, 28 Nov 2026).
+                        else if (onChoosePlace != null) onChoosePlace()
+                        else showPublishConfirm = true
+                    }
+                } else PillAction(
                     if (publicaAlGuardar) Icons.Filled.ArrowCircleUp else Icons.Filled.CheckCircle,
                     if (publicaAlGuardar) "Publicar" else "Guardar",
                     tint = BuddyColor.Brand,
@@ -480,6 +524,38 @@ fun TripCanvasEditor(
             }
         }
 
+        if (showPublishConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showPublishConfirm = false },
+                containerColor = Color.White,
+                title = { Text("¿Publicar este trip?") },
+                text = { Text("Tus fotos se verán en tu perfil y en Comunidad.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                    showPublishConfirm = false
+                    if (onChoosePlace != null) onChoosePlace() else { book.exitEdit(pageW, pageH); onPublishTrip?.invoke() }
+                }) { Text("Publicar", color = BuddyColor.Brand) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { showPublishConfirm = false }) { Text("Seguir editando") } },
+            )
+        }
+        if (showSignIn) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSignIn = false },
+                containerColor = Color.White,
+                title = { Text("Publica tu trip") },
+                text = { Text("Inicia sesión para que la comunidad sepa quién comparte este trip. Tus fotos siguen guardadas.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = onSignIn) { Text("Continuar con Google", color = BuddyColor.Brand) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { showSignIn = false }) { Text("Ahora no") } },
+            )
+        }
+        if (showNothingToPublish) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showNothingToPublish = false },
+                containerColor = Color.White,
+                title = { Text("Agrega al menos una foto") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false; photoPicker() }) { Text("Agregar fotos", color = BuddyColor.Brand) } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false }) { Text("Cerrar") } },
+            )
+        }
         // ── Overlays — dims exactos de iOS (0.45/28/20 vs 0.55/32/22) ───────
         if (canvas.isProcessing) ProcessingOverlay("Recortando sujeto…", scrim = 0.45f, boxPadding = 28.dp, corner = 20.dp)
         if (book.isLoadingPage) ProcessingOverlay("Cargando portada…", scrim = 0.55f, boxPadding = 32.dp, corner = 22.dp)
@@ -880,10 +956,13 @@ private fun PillNav(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PillAction(icon: ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+private fun PillAction(icon: ImageVector, label: String, tint: Color = Color.White, width: androidx.compose.ui.unit.Dp = 68.dp, onClick: () -> Unit) {
+    // Botón principal (verde) con fondo blanco, como iOS: verde sobre negro no se leía.
+    val main = tint == BuddyColor.Brand
     Column(
         Modifier
-            .size(width = 68.dp, height = 60.dp)
+            .then(if (main) Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color.White) else Modifier)
+            .size(width = if (main) 72.dp else width, height = if (main) 52.dp else 60.dp)
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

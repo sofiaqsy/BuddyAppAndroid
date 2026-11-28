@@ -36,6 +36,17 @@ class MemoirPersistence(private val context: Context) {
     private fun bookFile(journeyId: String) = File(root(journeyId).apply { mkdirs() }, "book.json")
     private val globalBgDir get() = File(context.filesDir, "memoir_backgrounds").apply { mkdirs() }
 
+    /** Borrador → trip real al publicar (Keyla, 28 Nov 2026): mueve la carpeta. */
+    fun moveAll(fromId: String, toId: String) {
+        val src = root(fromId); val dst = root(toId)
+        if (!src.exists()) return
+        dst.deleteRecursively()
+        if (!src.renameTo(dst)) { src.copyRecursively(dst, overwrite = true); src.deleteRecursively() }
+    }
+
+    /** Borra todo lo guardado de un journey (descartar un borrador). */
+    fun deleteAll(journeyId: String) { root(journeyId).deleteRecursively() }
+
     // ── Save / Load páginas ──────────────────────────────────────────────────
 
     fun save(pages: List<CollagePage>, journeyId: String) {

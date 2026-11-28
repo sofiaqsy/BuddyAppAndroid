@@ -80,6 +80,8 @@ fun TripsScreen(
      *  isStandaloneShare: true solo para "Compartir un lugar" (Fase 2) —
      *  publica solo al salir del editor, ver TripEditorSheet.kt. */
     onOpenBook: (ApiJourney, Int, Boolean) -> Unit = { _, _, _ -> },
+    /** Trip recién creado: directo a su editor (Keyla, 28 Nov 2026). */
+    onOpenTripEditor: (ApiJourney) -> Unit = {},
     /** La ficha del lugar recién elegido, en el mapa de su destino. */
     onOpenPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = {},
     /** Abre el mapa del trip a pantalla completa (overlay en BuddyRoot, como iOS). */
@@ -182,7 +184,7 @@ fun TripsScreen(
     // Registro a pantalla completa — espejo del navigation push de iOS
     if (state.showRegisterSheet) {
         com.buddy.app.features.trips.register.RegisterTripScreen(
-            onCreated = { viewModel.closeRegister(); viewModel.load() },
+            onCreated = { creado -> viewModel.closeRegister(); viewModel.load(); onOpenTripEditor(creado) },
             onBack = viewModel::closeRegister,
         )
         return

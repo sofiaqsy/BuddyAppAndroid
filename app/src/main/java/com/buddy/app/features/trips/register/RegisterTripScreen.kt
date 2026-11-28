@@ -38,6 +38,25 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.ui.focus.onFocusChanged
+import com.buddy.app.core.designsystem.components.photoSource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -53,9 +72,11 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -83,14 +104,24 @@ import java.util.Locale
 fun RegisterTripScreen(
     onCreated: (ApiJourney) -> Unit,
     onBack: () -> Unit,
+    /** Al publicar un borrador se usa este mismo formulario (Keyla, 28 Nov 2026). */
+    heading: String? = null,
+    submitTitle: String = "Crear trip",
+    /** Pre-visualización al publicar: cada página como se verá (iOS, 28 Nov 2026). */
+    previewPages: List<String> = emptyList(),
     viewModel: RegisterTripViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     BackHandler(onBack = onBack)
 
-    Column(Modifier.fillMaxSize().background(BuddyColor.Canvas).verticalScroll(rememberScrollState())) {
-        // Back (adaptación Android: barra con flecha; iOS usa el nav stack)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var viewerIndex by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    // imePadding: con el teclado abierto la pantalla se acorta y el botón fijo
+    // queda encima del teclado, no encima del campo (Keyla, 28 Nov 2026).
+    Column(Modifier.fillMaxSize().background(BuddyColor.Canvas).imePadding()) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        // Back (adaptación Android: barra con flecha; iOS usa el nav stack).
+        // Bajo la barra de estado: la pantalla de publicar es de borde a borde.
+        Row(Modifier.statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = BuddyColor.Ink)
             }
@@ -107,7 +138,12 @@ fun RegisterTripScreen(
             )
         }
 
-        SectionLabel("¿DÓNDE ESTÁS?")
+        if (heading != null) {
+            PublishHeader(heading, previewPages) { viewerIndex = it }
+            IconSectionLabel("Destino", Icons.Filled.Place, optional = false)
+        } else {
+            SectionLabel("¿DÓNDE ESTÁS?")
+        }
 
         // ── Search field ──────────────────────────────────────────────────
         Row(
@@ -229,6 +265,7 @@ fun RegisterTripScreen(
             )
         }
 
+        if (heading == null) {
         // ── Arrival ───────────────────────────────────────────────────────
         Spacer(Modifier.height(Spacing.xl))
         SectionLabel("¿CUÁNDO LLEGAS?")
@@ -303,6 +340,13 @@ fun RegisterTripScreen(
             }
         }
 
+        } else {
+            val destId = state.selectedDest?.id ?: state.selectedPlace?.takeIf { it.source == "destination" }?.id
+            androidx.compose.runtime.LaunchedEffect(destId) { viewModel.loadSpots(destId) }
+            PublishExtras(state, viewModel)
+        }
+
+        if (heading == null) {
         // ── CTA "Crear trip →" ────────────────────────────────────────────
         Spacer(Modifier.height(Spacing.lg))
         Row(
@@ -312,7 +356,7 @@ fun RegisterTripScreen(
                 .clip(RoundedCornerShape(50))
                 .background(if (state.canCreate) BuddyColor.Ink else BuddyColor.InkMuted.copy(alpha = 0.25f))
                 .clickable(enabled = state.canCreate && !state.isCreating) {
-                    viewModel.createTrip(onCreated)
+                    viewModel.createTrip(publishMode = heading != null, onCreated = onCreated)
                 }
                 .padding(vertical = 17.dp),
             horizontalArrangement = Arrangement.Center,
@@ -322,7 +366,7 @@ fun RegisterTripScreen(
                 CircularProgressIndicator(Modifier.size(18.dp), color = BuddyColor.InkInverse, strokeWidth = 2.dp)
             } else {
                 Text(
-                    "Crear trip",
+                    submitTitle,
                     style = BuddyType.FootnoteBold,
                     color = if (state.canCreate) BuddyColor.InkInverse else BuddyColor.InkMuted,
                 )
@@ -335,6 +379,64 @@ fun RegisterTripScreen(
             }
         }
         Spacer(Modifier.height(Spacing.xl + 60.dp))
+        } else {
+            Spacer(Modifier.height(Spacing.lg))
+        }
+    }
+    // Al publicar, el botón siempre a la vista (iOS, 28 Nov 2026).
+    if (heading != null) {
+        Box(Modifier.fillMaxWidth().background(BuddyColor.Canvas).padding(vertical = Spacing.sm).navigationBarsPadding()) {
+        // ── CTA "Crear trip →" ────────────────────────────────────────────
+                Row(
+            Modifier
+                .padding(horizontal = Spacing.edge)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(if (state.canCreate) BuddyColor.Brand else BuddyColor.InkMuted.copy(alpha = 0.25f))
+                .clickable(enabled = state.canCreate && !state.isCreating) {
+                    viewModel.createTrip(publishMode = heading != null, onCreated = onCreated)
+                }
+                .padding(vertical = 17.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.isCreating) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = BuddyColor.InkInverse, strokeWidth = 2.dp)
+            } else {
+                Text(
+                    submitTitle,
+                    style = BuddyType.FootnoteBold,
+                    color = if (state.canCreate) BuddyColor.InkInverse else BuddyColor.InkMuted,
+                )
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null,
+                    Modifier.size(13.dp),
+                    tint = if (state.canCreate) BuddyColor.InkInverse else BuddyColor.InkMuted,
+                )
+            }
+        }
+        }
+    }
+    }
+    viewerIndex?.let { start ->
+        // El mismo visor de Comunidad: así se verá de verdad (Keyla, 28 Nov 2026).
+        androidx.compose.runtime.LaunchedEffect(Unit) { viewModel.loadMe() }
+        val pages = previewPages.mapIndexed { i, u -> com.buddy.app.core.designsystem.components.ViewerPage(0, i, u) }
+        com.buddy.app.core.designsystem.components.PhotoViewerDialog(
+            pages = pages,
+            startPage = start,
+            onDismiss = { viewerIndex = null },
+            sourceKey = { "preview|${it.index}" },
+            headerFor = {
+                com.buddy.app.core.designsystem.components.ViewerHeader(
+                    title = com.buddy.app.features.community.CommunityLogic.capitalized(state.me?.fullName) ?: "Tú",
+                    subtitle = viewModel.previewPlaceName(),
+                    avatarUrl = state.me?.avatarUrl,
+                    caption = state.description,
+                )
+            },
+        )
     }
 
     // Alert "No pudimos crear tu trip" — misma copy que iOS
@@ -345,7 +447,7 @@ fun RegisterTripScreen(
             title = { Text("No pudimos crear tu trip", style = BuddyType.Headline, color = BuddyColor.Ink) },
             text = { Text("Revisa tu conexión e inténtalo de nuevo.", style = BuddyType.Subhead, color = BuddyColor.InkMuted) },
             confirmButton = {
-                TextButton(onClick = { viewModel.dismissError(); viewModel.createTrip(onCreated) }) {
+                TextButton(onClick = { viewModel.dismissError(); viewModel.createTrip(publishMode = heading != null, onCreated = onCreated) }) {
                     Text("Reintentar", color = BuddyColor.Brand, style = BuddyType.FootnoteBold)
                 }
             },
@@ -542,3 +644,201 @@ private fun DatePickerModal(initial: LocalDate, onSelect: (LocalDate) -> Unit, o
 private val esLocale = Locale("es", "PE")
 private fun shortDate(d: LocalDate): String = d.format(DateTimeFormatter.ofPattern("d MMM", esLocale))
 private fun formattedDate(d: LocalDate): String = d.format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", esLocale)).replaceFirstChar { it.uppercase() }
+
+
+/** Sitio y descripción opcionales al publicar (iOS publishExtras). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PublishExtras(state: RegisterTripViewModel.State, viewModel: RegisterTripViewModel) {
+    Spacer(Modifier.height(Spacing.xl))
+    IconSectionLabel("Descripción", Icons.Filled.Edit)
+    Column(Modifier.padding(horizontal = Spacing.edge)) {
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(BuddyColor.Surface)
+                .border(1.dp, BuddyColor.InkMuted.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 30.dp),
+        ) {
+            if (state.description.isEmpty()) Text("Cuenta en pocas palabras cómo fue tu trip…", style = BuddyType.Body, color = BuddyColor.InkMuted)
+            BasicTextField(
+                value = state.description,
+                onValueChange = viewModel::setDescription,
+                textStyle = BuddyType.Body.copy(color = BuddyColor.Ink),
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("${state.description.length}/280", style = BuddyType.Caption1, color = BuddyColor.InkMuted,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(top = 0.dp).offset(y = 20.dp))
+        }
+    }
+    // Sitios destacados (Keyla, 28 Nov 2026): buscador como iOS. Sugiere los
+    // sitios de Buddy del destino (más cercanos primero); si no está,
+    // "Agregar «…»" lo guarda como etiqueta solo de este trip.
+    Spacer(Modifier.height(Spacing.xl))
+    IconSectionLabel("Sitios destacados", Icons.Filled.Storefront)
+    val chosen = state.selectedSpotIds.mapNotNull { id -> state.spots.firstOrNull { it.id == id } }
+    if (chosen.isNotEmpty() || state.customSpotLabels.isNotEmpty()) {
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(horizontal = Spacing.edge).padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            chosen.forEach { sp -> SelectedSpotChip(sp.name) { viewModel.toggleSpot(sp.id) } }
+            state.customSpotLabels.forEach { l -> SelectedSpotChip(l) { viewModel.removeSpotLabel(l) } }
+        }
+    }
+    if (state.spotCount < 10) {
+        var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        // Las sugerencias quedan a la vista al escribir (como iOS).
+        val bring = androidx.compose.runtime.remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        androidx.compose.runtime.LaunchedEffect(focused, state.spotQuery) {
+            if (focused) { kotlinx.coroutines.delay(300); bring.bringIntoView() }
+        }
+        Column(Modifier.bringIntoViewRequester(bring)) {
+        Row(
+            Modifier.padding(horizontal = Spacing.edge).fillMaxWidth()
+                .shadow(4.dp, RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50)).background(BuddyColor.Surface)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = BuddyColor.InkMuted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (state.spotQuery.isEmpty()) Text("Busca o agrega un sitio", style = BuddyType.Body, color = BuddyColor.InkMuted)
+                BasicTextField(
+                    value = state.spotQuery,
+                    onValueChange = viewModel::setSpotQuery,
+                    singleLine = true,
+                    textStyle = BuddyType.Body.copy(color = BuddyColor.Ink),
+                    // Nombres de lugares: sin autocorrector y con mayúscula por palabra.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                        autoCorrectEnabled = false,
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { viewModel.addTypedSpot() }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                )
+            }
+            if (state.spotQuery.isNotEmpty()) {
+                Icon(Icons.Filled.Cancel, contentDescription = "Borrar búsqueda", tint = BuddyColor.InkMuted,
+                    modifier = Modifier.size(20.dp).clickable { viewModel.setSpotQuery("") })
+            }
+        }
+        if (focused || state.spotQuery.isNotEmpty()) {
+            val matches = viewModel.spotMatches()
+            val canAdd = viewModel.canAddTyped()
+            if (matches.isNotEmpty() || canAdd) {
+                Column(
+                    Modifier.padding(horizontal = Spacing.edge).padding(top = 10.dp).fillMaxWidth()
+                        .shadow(4.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp)).background(BuddyColor.Surface),
+                ) {
+                    matches.forEachIndexed { i, sp ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 44.dp), color = BuddyColor.Border)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { viewModel.toggleSpot(sp.id); viewModel.setSpotQuery("") }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Place, contentDescription = null, tint = BuddyColor.Brand, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(sp.name, style = BuddyType.Body, color = BuddyColor.Ink, maxLines = 1)
+                        }
+                    }
+                    if (canAdd) {
+                        if (matches.isNotEmpty()) HorizontalDivider(Modifier.padding(start = 44.dp), color = BuddyColor.Border)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { viewModel.addTypedSpot() }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = BuddyColor.Brand, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("Agregar «${state.spotQuery.trim()}»", style = BuddyType.FootnoteBold, color = BuddyColor.Brand, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        }
+    } else {
+        Text("Llegaste al máximo de 10 sitios.", style = BuddyType.Caption1, color = BuddyColor.InkMuted,
+            modifier = Modifier.padding(horizontal = Spacing.edge))
+    }
+}
+
+
+/** Título de sección como en iOS: ícono en cuadro pale sage + título. */
+@Composable
+private fun IconSectionLabel(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, optional: Boolean = true) {
+    Row(
+        Modifier.padding(start = Spacing.edge, end = Spacing.edge, bottom = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(BuddyColor.PaleSage),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, contentDescription = null, tint = BuddyColor.Brand, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = BuddyType.Title3, color = BuddyColor.Ink,
+            modifier = Modifier.semantics { heading() })
+        if (optional) {
+            Spacer(Modifier.width(8.dp))
+            Text("(opcional)", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+        }
+    }
+}
+
+@Composable
+private fun PublishHeader(heading: String, pages: List<String>, onOpen: (Int) -> Unit) {
+    // Título grande sin ícono, como iOS (Keyla, 28 Nov 2026).
+    Column(Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.sm)) {
+        Text(heading, style = BuddyType.Title1, color = BuddyColor.Brand, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(4.dp))
+        Text("Comparte tu viaje con la comunidad.", style = BuddyType.Subhead, color = BuddyColor.InkMuted)
+    }
+    if (pages.isNotEmpty()) {
+        Spacer(Modifier.height(Spacing.lg))
+        // Centrado cuando cabe; si hay más portadas, se desliza.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.edge),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pages.forEachIndexed { i, url ->
+                    coil.compose.AsyncImage(
+                        model = url, contentDescription = "Ver portada ${i + 1}",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        // Como Comunidad: la foto crece desde esta tarjeta y vuelve a
+                        // ella al cerrar; la sombra queda fuera de la fuente.
+                        modifier = Modifier.size(width = 168.dp, height = 210.dp)
+                            .shadow(6.dp, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .photoSource("preview|$i")
+                            .clickable { onOpen(i) },
+                    )
+                }
+            }
+        }
+        Text("Así se verá en Comunidad", style = BuddyType.Caption1, color = BuddyColor.InkMuted,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(Spacing.lg))
+    }
+}
+
+
+@Composable
+private fun SelectedSpotChip(title: String, onRemove: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(BuddyColor.Brand)
+            .clickable(onClick = onRemove)
+            .semantics { contentDescription = "Quitar $title" }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Filled.Close, contentDescription = null, tint = BuddyColor.InkInverse, modifier = Modifier.size(14.dp))
+    }
+}

@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -110,6 +113,8 @@ fun YoScreen(
     onRecommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = onOpenPlace,
     /** El editor de fotos del lugar recién elegido — el mismo del tab Tu trip. */
     onOpenBook: (ApiJourney, Int, Boolean) -> Unit = { _, _, _ -> },
+    /** "Editar trip": abre el editor del trip en curso (Agregar · Guardar · Publicar). */
+    onOpenTripEditor: (ApiJourney) -> Unit = {},
     viewModel: YoViewModel = hiltViewModel(),
     sessionViewModel: SessionViewModel = hiltViewModel(),
     // El MISMO ViewModel que usa el tab Tu trip (scope de Activity): añadir un
@@ -152,6 +157,12 @@ fun YoScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showBecomeBuddyConfirm by remember { mutableStateOf(false) }
     var deletePublicationTarget by remember { mutableStateOf<ApiJourney?>(null) }
+    var cancelTripTarget by remember { mutableStateOf<ApiJourney?>(null) }
+    val ctxYo = androidx.compose.ui.platform.LocalContext.current
+    var draftTick by remember { mutableStateOf(0) }
+    val draftTrip = remember(draftTick, com.buddy.app.features.trips.memoir.MemoirEvents.saveTick) {
+        com.buddy.app.features.trips.TripDraft.withPhotos(ctxYo)
+    }
     var viewerJourney by remember { mutableStateOf<ApiJourney?>(null) }
     var showBuddyProfile by remember { mutableStateOf(false) }
 
@@ -172,6 +183,58 @@ fun YoScreen(
     // Recargar cuando cambia la identidad del traveler (login/merge/logout).
     androidx.compose.runtime.LaunchedEffect(session?.travelerId, session?.isVerified) {
         if (session?.isVerified == true) viewModel.load()
+    }
+
+    // "Recomienda un lugar" en una sola pantalla (iOS, 28 Nov 2026). La hoja de
+    // elegir lugar se pinta encima (más abajo) y devuelve lo elegido aquí.
+    // La ventana del diálogo no recibe el inset de la barra de gestos: se mide aquí.
+    val navBarBottom = WindowInsets.navigationBars
+        .asPaddingValues().calculateBottomPadding()
+    if (tripsState.recomendarFormOpen) androidx.compose.ui.window.Dialog(
+        onDismissRequest = tripsViewModel::closeRecomendarForm,
+        // Pantalla completa sobre la barra de pestañas: el botón fijo queda visible.
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+    ) { androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxSize().background(com.buddy.app.core.designsystem.BuddyColor.Canvas).padding(bottom = navBarBottom + 40.dp)) {
+        com.buddy.app.features.trips.RecomendarLugarScreen(
+            placeName = tripsState.formSpot?.name ?: tripsState.formNuevo?.nombre,
+            nearbySpots = tripsState.nearbySpots,
+            selectedSpotId = tripsState.formSpot?.id,
+            onToggleSpot = tripsViewModel::toggleFormSpot,
+            onPickPlace = {
+                shareLugarStep = com.buddy.app.features.trips.ShareLugarStep.Map
+                tripsViewModel.openShareLugar()
+            },
+            onClose = tripsViewModel::closeRecomendarForm,
+            onRecommend = { jpegs, comentario, done ->
+                tripsViewModel.publicarRecomendacion(jpegs, comentario) { ok -> if (ok) viewModel.load(); done(ok) }
+            },
+        )
+    }
+        if (tripsState.showShareLugarSheet) {
+            com.buddy.app.features.trips.CompartirLugarSheet(
+                step = shareLugarStep,
+                nearbySpots = tripsState.nearbySpots,
+                isPrefetchingNearby = tripsState.isPrefetchingNearby,
+                userLat = tripsState.shareLugarLat,
+                userLng = tripsState.shareLugarLng,
+                categories = tripsState.spotCategories,
+                isSubmitting = tripsState.isSharingLugar,
+                errorMessage = tripsState.shareLugarError,
+                onDismiss = tripsViewModel::closeShareLugar,
+                // Desde el formulario el mapa es el único paso: atrás vuelve al formulario.
+                onStep = {
+                    if (it == com.buddy.app.features.trips.ShareLugarStep.Choose) tripsViewModel.closeShareLugar()
+                    else shareLugarStep = it
+                },
+                onPickSpot = tripsViewModel::pickSpot,
+                onPropose = { nombre, categoriaId -> tripsViewModel.proposeSpot(nombre, categoriaId) },
+                onProposeAt = { nombre, categoriaId, lat, lng ->
+                    tripsViewModel.proposeSpot(nombre, categoriaId, lat, lng)
+                },
+            )
+        }
     }
 
     // Lugar nuevo del mapa: fotos primero; se crea al publicar (26 Nov 2026).
@@ -281,22 +344,26 @@ fun YoScreen(
                 LugaresQueRecomiendasSection(
                     shares = state.shares,
                     puedeRecomendar = puedeRecomendar,
-                    onAdd = {
-                        shareLugarStep = com.buddy.app.features.trips.ShareLugarStep.Choose
-                        tripsViewModel.openShareLugar()
-                    },
-                    onOpenPlace = onOpenPlace,
+                    // Una sola pantalla: lugar, fotos y comentario (iOS, 28 Nov 2026).
+                    onAdd = { tripsViewModel.openRecomendarForm() },
+                    // Abre el mapa en Fotos con "Añadir foto", como iOS (Keyla, 27 Nov 2026).
+                    onOpenPlace = onRecommendPlace,
                 )
             }
             Spacer(Modifier.height(Spacing.xl))
             TripsSection(
                 state,
-                currentTrip = tripsState.selectedTrip,
+                currentTrip = tripsState.selectedTrip ?: draftTrip,
                 onAddTrip = {
                     // Sin trip en curso: directo al registro, como iOS.
-                    if (tripsState.selectedTrip == null) tripsViewModel.openRegister()
-                    onOpenTrips()
+                    // "Editar trip": el editor es la pantalla del trip (Keyla, 28 Nov 2026).
+                    // Sin trip en curso: borrador en el teléfono, directo a la cámara;
+                    // el lugar se elige al publicar (Keyla, 28 Nov 2026).
+                    val trip = tripsState.selectedTrip ?: com.buddy.app.features.trips.TripDraft.withPhotos(ctxYo)
+                        ?: com.buddy.app.features.trips.TripDraft.currentOrNew(ctxYo)
+                    onOpenTripEditor(trip)
                 },
+                onCancelTrip = { cancelTripTarget = it },
                 onDeleteRequest = { deletePublicationTarget = it },
                 onOpenStory = { viewerJourney = it },
             )
@@ -321,6 +388,24 @@ fun YoScreen(
     }
 
     // "¿Eliminar esta publicación?" — misma copy que iOS
+    cancelTripTarget?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { cancelTripTarget = null },
+            containerColor = Color.White,
+            title = { Text("¿Cancelar este trip?") },
+            text = { Text("Las fotos que no publicaste se pierden.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (com.buddy.app.features.trips.TripDraft.isDraft(target.id)) com.buddy.app.features.trips.TripDraft.clear(ctxYo, deleteFiles = true)
+                    else tripsViewModel.deleteJourney(target)
+                    cancelTripTarget = null; draftTick++
+                }) {
+                    Text("Cancelar trip", color = BuddyColor.ErrorRed)
+                }
+            },
+            dismissButton = { TextButton(onClick = { cancelTripTarget = null }) { Text("Volver") } },
+        )
+    }
     deletePublicationTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deletePublicationTarget = null },
@@ -785,7 +870,7 @@ private fun LugaresQueRecomiendasSection(
                         Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = BuddyColor.Brand)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Añadir lugar", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
+                    Text("Recomendar", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
                 }
             }
 
@@ -805,6 +890,7 @@ private fun TripsSection(
     state: YoViewModel.State,
     currentTrip: ApiJourney?,
     onAddTrip: () -> Unit,
+    onCancelTrip: (ApiJourney) -> Unit = {},
     onDeleteRequest: (ApiJourney) -> Unit = {},
     onOpenStory: (ApiJourney) -> Unit = {},
 ) {
@@ -822,7 +908,7 @@ private fun TripsSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         rowCells.forEach { cell ->
                             when (cell) {
-                                TripCell.Add -> AddTripCell(currentTrip, onAddTrip, Modifier.weight(1f))
+                                TripCell.Add -> AddTripCell(currentTrip, onAddTrip, Modifier.weight(1f), onLongPress = { currentTrip?.let(onCancelTrip) })
                                 is TripCell.Journey -> OwnedTripCell(
                                     journey = cell.journey,
                                     onTap = { onOpenStory(cell.journey) },
@@ -840,7 +926,8 @@ private fun TripsSection(
 }
 
 @Composable
-private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: Modifier = Modifier) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: Modifier = Modifier, onLongPress: () -> Unit = {}) {
     if (currentTrip != null) {
         // Vista previa del trip en curso como iOS (Keyla, 26 Nov 2026): la primera
         // página guardada en el teléfono (el trip aún no está publicado), si no la
@@ -856,7 +943,9 @@ private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: M
             }
         }
         val model: Any? = localThumb ?: currentTrip.pageThumbs?.firstOrNull() ?: currentTrip.coverUrl ?: currentTrip.destination?.coverUrl
-        Box(modifier.aspectRatio(4f / 5f).clip(RoundedCornerShape(Radius.sm)).background(BuddyColor.GroupedBg).clickable(onClick = onTap)) {
+        Box(modifier.aspectRatio(4f / 5f).clip(RoundedCornerShape(Radius.sm)).background(BuddyColor.GroupedBg)
+            // Mantener presionado → "Cancelar trip" (Keyla, 28 Nov 2026, como iOS).
+            .combinedClickable(onClick = onTap, onLongClick = onLongPress)) {
             if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (currentTrip.isPublic == false) Row(
                 Modifier.align(Alignment.TopStart).padding(8.dp)
@@ -955,8 +1044,10 @@ internal fun StoryViewerDialog(
             val j = list[i]
             com.buddy.app.core.designsystem.components.ViewerHeader(
                 title = com.buddy.app.features.community.CommunityLogic.capitalized(j.users?.fullName),
-                subtitle = j.destination?.name ?: j.title,
+                subtitle = com.buddy.app.features.trips.register.TripPlaceLine.make(
+                    j.destination?.name ?: j.title ?: "Mi viaje", j.spotNames.orEmpty()),
                 avatarUrl = j.users?.avatarUrl,
+                caption = j.description,
             )
         },
     )

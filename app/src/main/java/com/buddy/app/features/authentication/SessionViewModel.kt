@@ -93,6 +93,9 @@ class SessionViewModel @Inject constructor(
             travelerRepo.logoutRemote(fcmToken)
             appContext.getSharedPreferences("buddy_prefs", Context.MODE_PRIVATE)
                 .edit().remove("fcm_token").apply()
+            // Los trips guardados para usar sin señal son de esta persona: fuera.
+            appContext.getSharedPreferences("trips_cache", Context.MODE_PRIVATE).edit().clear().apply()
+            com.buddy.app.features.trips.TripDraft.clear(appContext, deleteFiles = true)
 
             authRepo.signOut()
             travelerRepo.ensureSession()   // vuelve a guest silencioso, como iOS
