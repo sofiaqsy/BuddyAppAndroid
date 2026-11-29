@@ -809,7 +809,7 @@ private fun stickerDate(iso: String?): String? = iso?.let {
 }
 
 @Composable
-private fun SectionHeader(title: String, count: Int) {
+internal fun SectionHeader(title: String, count: Int) {
     Row(
         Modifier.padding(horizontal = Spacing.edge),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1015,6 +1015,8 @@ internal fun StoryViewerDialog(
     onShowingJourney: (ApiJourney) -> Unit = {},
     /** Para filas donde la misma publicación puede estar dos veces (Comunidad). */
     sourceKeyPrefix: String = "",
+    /** Me gusta y guardar (Keyla, 29 Nov 2026); no en vistas previas sin publicar. */
+    showsReactions: Boolean = true,
 ) {
     val list = journeys.ifEmpty { listOf(journey) }
     val start = list.indexOfFirst { it.id == journey.id }.coerceAtLeast(0)
@@ -1048,6 +1050,7 @@ internal fun StoryViewerDialog(
                     j.destination?.name ?: j.title ?: "Mi viaje", j.spotNames.orEmpty()),
                 avatarUrl = j.users?.avatarUrl,
                 caption = j.description,
+                actions = if (showsReactions) ({ com.buddy.app.features.community.TripReactionButtons(j, onDark = true) }) else null,
             )
         },
     )

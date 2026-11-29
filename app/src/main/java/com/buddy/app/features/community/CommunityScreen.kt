@@ -206,8 +206,10 @@ private fun StoryRow(title: String, subtitle: String, items: List<ApiJourney>, s
 
 /** Tarjeta vertical: foto 200x250, destino, fotos y autor (iOS StoryCarouselCard). */
 @Composable
-private fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, onOpenProfile: (String, String?, String?) -> Unit, keyPrefix: String = "") {
+internal fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, onOpenProfile: (String, String?, String?) -> Unit, keyPrefix: String = "") {
     val cover = j.pageThumbs?.firstOrNull() ?: j.coverUrl
+    // La imagen original, sin recortar: el recorte la dejaba borrosa (Keyla, 29 Nov 2026).
+    val coverIsPage = false
     val place = CommunityLogic.destName(j)
     val author = CommunityLogic.capitalized(j.users?.fullName)
     val photos = j.pageThumbs?.size ?: 0
@@ -220,7 +222,7 @@ private fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, on
             // Misma foto 4:5 en todas: la portada sin el margen claro de la página (iOS).
             if (cover != null) AsyncImage(
                 model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                    .data(cover).transformations(TrimPageMargin).crossfade(true).build(),
+                    .data(cover).apply { if (coverIsPage) transformations(TrimPageMargin) }.crossfade(true).build(),
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
                     listOf(BuddyColor.PaleSage, BuddyColor.SageTint)))) {
@@ -244,7 +246,10 @@ private fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, on
         Row(Modifier.fillMaxWidth().then(if (uid != null) Modifier.clickable { onOpenProfile(uid, j.users?.fullName, j.users?.avatarUrl) } else Modifier)
             .height(48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(j.users?.avatarUrl, author, 26)
-            Text(author, style = BuddyType.FootnoteBold, color = BuddyColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(author, style = BuddyType.FootnoteBold, color = BuddyColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f))
+            // Me gusta y guardar a la derecha (Keyla, 29 Nov 2026).
+            TripReactionButtons(j)
         }
     }
 }

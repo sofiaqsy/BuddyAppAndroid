@@ -103,6 +103,8 @@ data class ViewerHeader(
     val plain: Boolean = false,
     /** Descripción del trip, abajo sobre las miniaturas (Keyla, 28 Nov 2026). */
     val caption: String? = null,
+    /** Acciones abajo a la derecha (me gusta y guardar en trips, Keyla 29 Nov 2026). */
+    val actions: (@androidx.compose.runtime.Composable () -> Unit)? = null,
 )
 
 object ViewerPages {
@@ -385,6 +387,9 @@ fun PhotoViewer(
                 onClose = ::close,
             )
             Spacer(Modifier.weight(1f))
+            if (header.actions != null && !zoomed) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) { header.actions.invoke() }
+            }
             val caption = header.caption?.trim().orEmpty()
             if (caption.isNotEmpty() && !zoomed) {
                 Text(

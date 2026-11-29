@@ -131,6 +131,8 @@ class MainActivity : ComponentActivity() {
                 Log.d(TAG, "handleNotificationIntent: requesting tab Conexiones")
                 PendingTabNavigation.request(AppTab.Conexiones)
             }
+            // Me gusta en tu trip (Keyla, 29 Nov 2026): tus trips están en Yo.
+            "trip_liked" -> PendingTabNavigation.request(AppTab.Yo)
         }
     }
 

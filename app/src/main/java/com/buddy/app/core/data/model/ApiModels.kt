@@ -99,6 +99,9 @@ data class ApiJourney(
     @SerialName("page_thumbs") val pageThumbs: List<String>? = null,
     @SerialName("trip_id") val tripId: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
+    /** Me gusta y Guardar de Comunidad (Keyla, 29 Nov 2026). */
+    @SerialName("liked_by_me") val likedByMe: Boolean? = null,
+    @SerialName("saved_by_me") val savedByMe: Boolean? = null,
 )
 
 // Página del feed "Historias de viajeros"
