@@ -214,7 +214,8 @@ class ConexionesViewModel @Inject constructor(
                 // Sin aprobación el endpoint responde 403 — no tiene sentido
                 // preguntarlo cada 20s de por vida. Cuando la aprobación llega,
                 // isApprovedBuddy lo actualizan load() y el push buddy_approved.
-                if (_state.value.isApprovedBuddy) refreshAvailableHelp()
+                // Solo con la app al frente (auditoría, 29 Nov 2026).
+                if (_state.value.isApprovedBuddy && com.buddy.app.core.AppVisibility.isForeground) refreshAvailableHelp()
             }
         }
     }

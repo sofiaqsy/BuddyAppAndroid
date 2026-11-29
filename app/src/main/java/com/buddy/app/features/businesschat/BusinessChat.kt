@@ -180,7 +180,8 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
     /** Mientras la pantalla está abierta se revisan respuestas nuevas cada 5 s (igual que iOS). */
     private fun startPolling() {
         polling?.cancel()
-        polling = viewModelScope.launch { while (true) { delay(5_000); reload() } }
+        // Solo con la app al frente (auditoría, 29 Nov 2026).
+        polling = viewModelScope.launch { while (true) { delay(5_000); if (com.buddy.app.core.AppVisibility.isForeground) reload() } }
     }
 
     private suspend fun reload() {

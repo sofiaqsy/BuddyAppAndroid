@@ -152,8 +152,12 @@ fun InicioRows(
     androidx.compose.runtime.LaunchedEffect(local.take(20).map { it.id }, ui.reshuffleToken) {
         viewModel.loadLocalProducts(local)
     }
-    val results = remember(local, ui.query, ui.productHits) {
-        InicioRowsLogic.searchResults(local, ui.query, InicioRowsLogic::cardText) {
+    val results = remember(local, ui.touristPlaces, ui.query, ui.productHits) {
+        // También los lugares turísticos (cataratas, miradores): salen en Inicio pero no
+        // vienen en el feed y la búsqueda no los encontraba (auditoría, 29 Nov 2026).
+        val ids = local.map { it.id.lowercase() }.toSet()
+        val pool = local + ui.touristPlaces.filter { it.id.lowercase() !in ids }
+        InicioRowsLogic.searchResults(pool, ui.query, InicioRowsLogic::cardText) {
             ui.productHits.containsKey(it.id.lowercase())
         }
     }

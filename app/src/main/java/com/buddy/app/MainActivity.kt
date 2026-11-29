@@ -29,6 +29,9 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    override fun onStart() { super.onStart(); com.buddy.app.core.AppVisibility.isForeground = true }
+    override fun onStop() { com.buddy.app.core.AppVisibility.isForeground = false; super.onStop() }
+
 
     @Inject
     lateinit var pushService: PushService
