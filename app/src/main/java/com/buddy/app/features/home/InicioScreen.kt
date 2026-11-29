@@ -167,6 +167,7 @@ fun InicioScreen(
         reselectToken = reselectToken,
         userLat = state.stableLat ?: state.userLat,
         userLng = state.stableLng ?: state.userLng,
+        userInVillaRica = state.userInVillaRica,
         modifier = modifier,
         activeBuddyName = null,
         locationPrompt = if (state.effectiveHomeContext == null) {

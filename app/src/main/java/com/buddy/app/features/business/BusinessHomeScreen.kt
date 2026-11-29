@@ -202,6 +202,7 @@ class BusinessHomeViewModel @Inject constructor(
             syncProfile(farmId)
             val cats = runCatching { api.farmCategories(farmId) }.getOrNull()
             val catalog = runCatching { api.catalog().categories }.getOrDefault(emptyList())
+            OfferUnits.remember(farmId, cats, catalog)
             val covers = spots.getOrDefault(emptyList()).mapNotNull { sp ->
                 runCatching { api.ownerPhotos(sp.id).photos.minByOrNull { it.position }?.url }.getOrNull()?.let { sp.id to it }
             }.toMap()
@@ -341,7 +342,7 @@ fun BusinessHomeScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(BuddyColor.SurfaceRaised).padding(3.dp)) {
-                listOf("Mi negocio", "Productos").forEachIndexed { i, t ->
+                listOf("Mi negocio", if (OfferUnits.isServiceFarm(farmId)) "Servicios" else "Productos").forEachIndexed { i, t ->
                     Box(
                         Modifier.weight(1f).height(38.dp).clip(CircleShape)
                             .background(if (section == i) BuddyColor.Surface else BuddyColor.SurfaceRaised)
@@ -369,7 +370,7 @@ fun BusinessHomeScreen(
         } else {
             item {
                 Text(
-                    "+ Nuevo producto", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse,
+                    if (OfferUnits.isServiceFarm(farmId)) "+ Nuevo servicio" else "+ Nuevo producto", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(BuddyColor.Brand)
                         .clickable { editing = ProductEdit(null) }.wrapContentHeight(),
@@ -383,8 +384,8 @@ fun BusinessHomeScreen(
                     }
                 }
                 s.productsError != null -> item { Text(s.productsError!!, style = BuddyType.Footnote, color = BuddyColor.InkMuted) }
-                s.products.isEmpty() -> item { Text("Aún no hay productos.", style = BuddyType.Footnote, color = BuddyColor.InkMuted) }
-                else -> items(s.products, key = { it.id }) { p -> ProductRow(p,
+                s.products.isEmpty() -> item { Text(if (OfferUnits.isServiceFarm(farmId)) "Aún no hay servicios." else "Aún no hay productos.", style = BuddyType.Footnote, color = BuddyColor.InkMuted) }
+                else -> items(s.products, key = { it.id }) { p -> ProductRow(p, isService = OfferUnits.isServiceFarm(farmId),
                     onEdit = { editing = ProductEdit(p) },
                     onEditPresentation = { id -> editing = ProductEdit(p, focusId = id) },
                     onAddPresentation = { editing = ProductEdit(p, add = true) }) }
@@ -443,7 +444,7 @@ private data class ProductEdit(val product: FincasProduct?, val focusId: String?
  *  derecha; cada presentación con su foto, precio en píldora (oculta: solo borde
  *  tenue) y "+ Agregar presentación". */
 @Composable
-private fun ProductRow(p: FincasProduct, onEdit: () -> Unit, onEditPresentation: (String) -> Unit, onAddPresentation: () -> Unit) {
+private fun ProductRow(p: FincasProduct, isService: Boolean = false, onEdit: () -> Unit, onEditPresentation: (String) -> Unit, onAddPresentation: () -> Unit) {
     val active = p.status == "active"
     val statusText = when (p.status) { "active" -> "En la tienda"; "archived" -> "Oculto"; else -> "Borrador" }
     val pres = p.presentations.orEmpty()
@@ -508,13 +509,13 @@ private fun ProductRow(p: FincasProduct, onEdit: () -> Unit, onEditPresentation:
                 Spacer(Modifier.width(6.dp))
                 Text("Nueva presentación", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
             }
-            PresentationHelpButton()
+            PresentationHelpButton(isService)
         }
     }
 }
 
 @Composable
-private fun PresentationHelpButton() {
+private fun PresentationHelpButton(isService: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "¿Qué es una presentación?" }) {
@@ -523,9 +524,11 @@ private fun PresentationHelpButton() {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Column(Modifier.width(280.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("¿Qué es una presentación?", style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
-                Text("Es otra forma de vender el mismo producto: otro tamaño o empaque, con su precio y su foto.",
+                Text(if (isService) "Es otra forma de ofrecer el mismo servicio: otro tipo o duración, con su precio y su foto."
+                     else "Es otra forma de vender el mismo producto: otro tamaño o empaque, con su precio y su foto.",
                      style = BuddyType.Footnote, color = BuddyColor.Ink)
-                Text("Ej. Café en bolsa de 250 g a S/ 20 y en bolsa de 1 kg a S/ 60.",
+                Text(if (isService) "Ej. Habitación simple a S/ 120 por noche y doble a S/ 170 por noche."
+                     else "Ej. Café en bolsa de 250 g a S/ 20 y en bolsa de 1 kg a S/ 60.",
                      style = BuddyType.Footnote, color = BuddyColor.InkMuted)
             }
         }

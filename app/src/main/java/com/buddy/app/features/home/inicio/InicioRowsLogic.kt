@@ -14,6 +14,22 @@ object InicioRowsLogic {
     /** Lugares de otra ciudad no son "para descubrir" aquí. */
     const val LOCAL_RADIUS_METERS = 30_000
 
+    /** Centro de Villa Rica (destination.lat/lng en la base). */
+    const val VILLA_RICA_LAT = -10.7351432
+    const val VILLA_RICA_LNG = -75.2676019
+
+    /** Dentro de Villa Rica (30 km del centro). */
+    fun isInVillaRica(lat: Double?, lng: Double?): Boolean {
+        if (lat == null || lng == null) return false
+        val out = FloatArray(1)
+        android.location.Location.distanceBetween(lat, lng, VILLA_RICA_LAT, VILLA_RICA_LNG, out)
+        return out[0] <= LOCAL_RADIUS_METERS
+    }
+
+    /** Sin ubicación o lejos (Keyla, 29 Nov 2026): Inicio se mide desde el centro de Villa Rica. */
+    fun origin(lat: Double?, lng: Double?): Pair<Double, Double> =
+        if (isInVillaRica(lat, lng)) lat!! to lng!! else VILLA_RICA_LAT to VILLA_RICA_LNG
+
     /** Sin tildes ni mayúsculas (iOS: folding diacritic + case insensitive). */
     fun fold(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
@@ -85,6 +101,14 @@ object InicioRowsLogic {
      * para que dos productos de la misma tienda no salgan seguidos. Si solo queda
      * una tienda con productos, la fila termina. Máximo [max].
      */
+    /** Categorías cuyo catálogo son servicios, no cosas para llevar (Keyla, 28 Nov 2026). */
+    fun isServiceCategory(category: String?): Boolean {
+        val c = java.text.Normalizer.normalize(category ?: return false, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").lowercase()
+        return listOf("transport", "vehicul", "guia", "actividad", "recreat", "jardin", "hosped", "hotel", "hostal", "aloja")
+            .any { c.contains(it) }
+    }
+
     fun <T> interleaveByStore(perStore: List<List<T>>, storeOf: (T) -> String, max: Int = 20): List<T> {
         val out = mutableListOf<T>()
         var round = 0

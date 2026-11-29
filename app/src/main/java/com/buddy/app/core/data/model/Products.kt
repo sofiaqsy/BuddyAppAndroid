@@ -28,6 +28,8 @@ data class FincasProduct(
     ) {
         /** "250 g", "1 kg". */
         val label: String get() {
+            // Servicio: "por noche" (sin el 1) (Keyla, 29 Nov 2026).
+            unit?.takeIf { it.startsWith("por ") && (packSize == null || packSize == 1.0) }?.let { return it }
             val size = packSize?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: ""
             return listOf(size, unit.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
         }

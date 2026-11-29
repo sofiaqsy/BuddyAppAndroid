@@ -44,7 +44,6 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /** Unidades de un tamaño: las de productos y las de servicios (día, viaje). */
-private val UNITS = listOf("g", "kg", "ml", "L", "unidad", "día", "viaje")
 
 private class SizeDraft(
     val id: String?,                // null = tamaño nuevo
@@ -87,6 +86,7 @@ fun ProductEditorScreen(
     }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isService = OfferUnits.isServiceFarm(farmId)
     var name by remember { mutableStateOf(product?.name.orEmpty()) }
     var description by remember { mutableStateOf(product?.description.orEmpty()) }
     val sizes = remember {
@@ -96,7 +96,9 @@ fun ProductEditorScreen(
                     p.photos?.firstOrNull { it.url == p.ownPhoto }?.id))
             }
             if (isEmpty()) add(SizeDraft(null, "250", "g", "", "", true, null))
-            if (addPresentation && product != null) add(SizeDraft(null, "", "g", "", "", true, null))
+            if (addPresentation && product != null) add(
+                if (OfferUnits.isServiceFarm(farmId)) SizeDraft(null, "1", "por persona", "", "", true, null)
+                else SizeDraft(null, "", "g", "", "", true, null))
         }
     }
     // Llave del borrador a mostrar solo (null = producto completo).
@@ -172,8 +174,8 @@ fun ProductEditorScreen(
                     when {
                         focusKey != null && addPresentation -> "Nueva presentación"
                         focusKey != null -> "Editar presentación"
-                        product == null -> "Nuevo producto"
-                        else -> "Editar producto"
+                        product == null -> if (isService) "Nuevo servicio" else "Nuevo producto"
+                        else -> if (isService) "Editar servicio" else "Editar producto"
                     },
                     style = BuddyType.Title3, color = BuddyColor.Ink,
                 )
@@ -204,13 +206,13 @@ fun ProductEditorScreen(
             }
           } else {
             if (focusKey == null) {
-                Field("Nombre", name, { name = it })
+                Field("Nombre", name, { name = it })  // ejemplo en el flujo nuevo
                 // Sin descripción al crear (Keyla, 26 Nov 2026).
                 if (product != null) Field("Descripción (opcional)", description, { description = it.take(500) }, singleLine = false)
-                Text("Tamaños y precios", style = BuddyType.Headline, color = BuddyColor.Ink)
+                Text(if (isService) "Opciones y precios" else "Tamaños y precios", style = BuddyType.Headline, color = BuddyColor.Ink)
             }
             shownSizes.forEach { s ->
-                SizeCard(s, removable = focusKey == null && s.id == null && sizes.size > 1, onRemove = { sizes.remove(s) },
+                SizeCard(s, isService, removable = focusKey == null && s.id == null && sizes.size > 1, onRemove = { sizes.remove(s) },
                     onRemovePhoto = {
                         // Foto nueva (aún no subida): se descarta. Foto guardada: se quita en Apartalo.
                         if (s.newPhoto != null) s.newPhoto = null
@@ -230,7 +232,7 @@ fun ProductEditorScreen(
             if (focusKey == null) Text(
                 "+ Añadir tamaño", style = BuddyType.FootnoteBold, color = BuddyColor.Brand,
                 modifier = Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).background(BuddyColor.SageTint)
-                    .clickable { sizes.add(SizeDraft(null, "1", "unidad", "", "", true, null)) }
+                    .clickable { sizes.add(SizeDraft(null, "1", if (isService) "por persona" else "unidad", "", "", true, null)) }
                     .wrapContentHeight(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -278,7 +280,7 @@ fun ProductEditorScreen(
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun SizeCard(s: SizeDraft, removable: Boolean, onRemove: () -> Unit, onRemovePhoto: () -> Unit) {
+private fun SizeCard(s: SizeDraft, isService: Boolean, removable: Boolean, onRemove: () -> Unit, onRemovePhoto: () -> Unit) {
     var photoMenu by remember { mutableStateOf(false) }
     var confirmPhoto by remember { mutableStateOf(false) }
     // Cámara con la galería en la misma pantalla (26 Nov 2026).
@@ -318,12 +320,16 @@ private fun SizeCard(s: SizeDraft, removable: Boolean, onRemove: () -> Unit, onR
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("Cantidad", s.size, { s.size = it }, number = true, modifier = Modifier.weight(1f))
+                    // Servicio ("por noche"): sin cantidad, siempre 1 (Keyla, 29 Nov 2026).
+                    if (!OfferUnits.isService(s.unit)) Field("Cantidad", s.size, { s.size = it }, number = true, modifier = Modifier.weight(1f))
                     Box(Modifier.weight(1f)) {
-                        Field("Medida", s.unit, {}, readOnly = true, modifier = Modifier.fillMaxWidth())
+                        Field(if (OfferUnits.isService(s.unit)) "Cobro" else "Medida", s.unit, {}, readOnly = true, modifier = Modifier.fillMaxWidth())
                         Box(Modifier.matchParentSize().clickable { unitOpen = true })
                         DropdownMenu(expanded = unitOpen, onDismissRequest = { unitOpen = false }) {
-                            UNITS.forEach { u -> DropdownMenuItem(text = { Text(u) }, onClick = { s.unit = u; unitOpen = false }) }
+                            OfferUnitMenuItems(isService) { u ->
+                                s.unit = u; unitOpen = false
+                                if (OfferUnits.isService(u)) s.size = "1"
+                            }
                         }
                     }
                 }
@@ -335,7 +341,7 @@ private fun SizeCard(s: SizeDraft, removable: Boolean, onRemove: () -> Unit, onR
             Switch(checked = s.visible, onCheckedChange = { s.visible = it },
                 colors = SwitchDefaults.colors(checkedTrackColor = BuddyColor.Brand))
         }
-        if (s.unit != "día" && s.unit != "viaje") Field("Stock (opcional)", s.stock, { s.stock = it.filter(Char::isDigit) }, number = true)
+        Field(if (OfferUnits.isService(s.unit)) "Cupos (opcional)" else "Stock (opcional)", s.stock, { s.stock = it.filter(Char::isDigit) }, number = true)
         if (removable) Text("Quitar este tamaño", style = BuddyType.Footnote, color = BuddyColor.ErrorRed,
             modifier = Modifier.clickable(onClick = onRemove))
     }

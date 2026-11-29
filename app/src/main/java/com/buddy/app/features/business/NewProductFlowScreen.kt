@@ -41,7 +41,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
-private val NEW_UNITS = listOf("g", "kg", "ml", "L", "unidad")
 
 /** Lado de la foto en "Nuevo producto": 30 % más grande que en Inicio (Keyla, 26 Nov 2026). */
 private val PreviewSide = 148.dp
@@ -66,8 +65,9 @@ fun NewProductFlowScreen(
     var step by remember { mutableIntStateOf(1) }
     var photo by remember { mutableStateOf<Uri?>(null) }
     var name by remember { mutableStateOf("") }
-    var size by remember { mutableStateOf("250") }
-    var unit by remember { mutableStateOf("g") }
+    val isService = OfferUnits.isServiceFarm(farmId)
+    var size by remember { mutableStateOf(if (isService) "1" else "250") }
+    var unit by remember { mutableStateOf(if (isService) "por persona" else "g") }
     var price by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -108,7 +108,7 @@ fun NewProductFlowScreen(
 
     Column(modifier.fillMaxSize().background(BuddyColor.Canvas).statusBarsPadding().imePadding()) {
         // Encabezado: título, barras de pasos y contador (igual que iOS).
-        Text(if (existing == null) "Nuevo producto" else "Nueva presentación", style = BuddyType.Headline, color = BuddyColor.Ink,
+        Text(if (existing != null) "Nueva presentación" else if (isService) "Nuevo servicio" else "Nuevo producto", style = BuddyType.Headline, color = BuddyColor.Ink,
              modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
              textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,10 +128,10 @@ fun NewProductFlowScreen(
         ) {
             if (step == 2) {
                 Text(if (existing == null) "Nombre y precio" else "Tamaño y precio", style = BuddyType.Title2, color = BuddyColor.Brand)
-                if (existing == null) PillField(name, { name = it }, "Ej. Café tostado", Modifier.fillMaxWidth())
+                if (existing == null) PillField(name, { name = it }, if (isService) "Ej. Paseo en bote" else "Ej. Café tostado", Modifier.fillMaxWidth())
                 // Los ejemplos van detrás de un "?" (Keyla, 26 Nov 2026).
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("¿Cuánto trae y cuánto cuesta?", style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
+                    Text(if (isService) "¿Cómo cobras y cuánto cuesta?" else "¿Cuánto trae y cuánto cuesta?", style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
                     Box {
                         IconButton(onClick = { examplesOpen = true }, modifier = Modifier.semantics { contentDescription = "Ver ejemplos" }) {
                             Icon(Icons.AutoMirrored.Outlined.HelpOutline, null, tint = BuddyColor.Brand)
@@ -139,18 +139,19 @@ fun NewProductFlowScreen(
                         DropdownMenu(expanded = examplesOpen, onDismissRequest = { examplesOpen = false }) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Ejemplos", style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
-                                Text("Café: 250 g a S/ 20", style = BuddyType.Footnote, color = BuddyColor.Ink)
-                                Text("Llavero: 1 unidad a S/ 10", style = BuddyType.Footnote, color = BuddyColor.Ink)
-                                Text("Miel: 500 ml a S/ 25", style = BuddyType.Footnote, color = BuddyColor.Ink)
+                                (if (isService) listOf("Habitación doble: S/ 170 por noche", "Tour al mirador: S/ 30 por persona", "Taxi al centro: S/ 15 por viaje")
+                                 else listOf("Café: 250 g a S/ 20", "Llavero: 1 unidad a S/ 10", "Miel: 500 ml a S/ 25")).forEach {
+                                    Text(it, style = BuddyType.Footnote, color = BuddyColor.Ink)
+                                }
                             }
                         }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                    Labeled("Cantidad", Modifier.weight(1.2f)) {
+                    if (!OfferUnits.isService(unit)) Labeled("Cantidad", Modifier.weight(1.2f)) {
                         PillField(size, { size = it }, "250", Modifier.fillMaxWidth(), number = true)
                     }
-                    Labeled("Medida", Modifier.weight(0.8f)) {
+                    Labeled(if (OfferUnits.isService(unit)) "Cobro" else "Medida", Modifier.weight(if (OfferUnits.isService(unit)) 1.2f else 0.8f)) {
                         Box {
                             Row(
                                 Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(BuddyColor.Surface)
@@ -162,7 +163,10 @@ fun NewProductFlowScreen(
                                 Icon(Icons.Filled.KeyboardArrowDown, null, tint = BuddyColor.Brand, modifier = Modifier.size(18.dp))
                             }
                             DropdownMenu(expanded = unitOpen, onDismissRequest = { unitOpen = false }) {
-                                NEW_UNITS.forEach { u -> DropdownMenuItem(text = { Text(u) }, onClick = { unit = u; unitOpen = false }) }
+                                OfferUnitMenuItems(isService) { u ->
+                                    unit = u; unitOpen = false
+                                    if (OfferUnits.isService(u)) size = "1"
+                                }
                             }
                         }
                     }
@@ -195,11 +199,11 @@ fun NewProductFlowScreen(
                     }
                     // Paso 1: solo la foto, sin mover su lugar.
                     Column(Modifier.alpha(if (step == 1) 0f else 1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(existing?.name ?: name.trim().ifEmpty { "Nombre del producto" }, style = BuddyType.Caption1, color = BuddyColor.Ink,
+                        Text(existing?.name ?: name.trim().ifEmpty { if (isService) "Nombre del servicio" else "Nombre del producto" }, style = BuddyType.Caption1, color = BuddyColor.Ink,
                              maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
                             num(price)?.let { Text(soles(it), style = BuddyType.FootnoteBold, color = BuddyColor.Brand, maxLines = 1) }
-                            if (size.isNotBlank()) Text("$size $unit", style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1)
+                            if (size.isNotBlank()) Text(if (OfferUnits.isService(unit)) unit else "$size $unit", style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1)
                         }
                     }
                 }

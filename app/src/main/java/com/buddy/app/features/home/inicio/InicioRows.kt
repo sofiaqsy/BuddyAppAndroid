@@ -124,6 +124,7 @@ fun InicioRows(
     reselectToken: Int = 0,
     /** Ubicación del usuario: distancia de los lugares turísticos (vienen de la guía, sin distancia). */
     userLat: Double? = null,
+    userInVillaRica: Boolean = true,
     userLng: Double? = null,
     viewModel: InicioRowsViewModel = hiltViewModel(),
 ) {
@@ -204,9 +205,15 @@ fun InicioRows(
                         ProductsRow(ui.localProducts, ui.reshuffleToken) { onOpenPlace(it.card) }
                     }
                     if (nearby.isNotEmpty()) item(key = "nearby") {
-                        PlaceRow("Cerca de ti", "Lugares a pocos minutos", nearby, large = false,
+                        PlaceRow(if (userInVillaRica) "Cerca de ti" else "En el centro de Villa Rica",
+                                 if (userInVillaRica) "Lugares a pocos minutos" else "Lugares cerca de la Plaza", nearby, large = false,
                                  onSeeAll = { openCategory = InicioRowsLogic.NEARBY_ROUTE }, capsuleAction = true,
                                  onOpenPlace = onOpenPlace, tall = true, showsDistance = true)
+                    }
+                    // Después de Cerca de ti (Keyla, 28 Nov 2026).
+                    if (ui.localServices.isNotEmpty()) item(key = "services") {
+                        ProductsRow(ui.localServices, ui.reshuffleToken, title = "Servicios locales",
+                                    subtitle = "Transporte, actividades y estadías", iconFor = "Transporte") { onOpenPlace(it.card) }
                     }
                     // Sin repetir lo que ya está en Cerca de ti (Keyla, 24 Nov 2026).
                     val nearbyIds = nearby.map { it.id }.toSet()
@@ -328,9 +335,11 @@ private fun SearchSection(query: String, results: List<ApiPlaceCard>, hits: Map<
  *  cuadrada, nombre, precio y tamaño). Tocar abre el lugar en Productos. */
 @Composable
 private fun ProductsRow(tiles: List<InicioRowsViewModel.LocalProductTile>, token: Int,
+                        title: String = "Productos locales", subtitle: String = "De los negocios de Villa Rica",
+                        iconFor: String = "Productos locales",
                         onOpen: (InicioRowsViewModel.LocalProductTile) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        RowHeader("Productos locales", "De los negocios de Villa Rica", categoryIcon("Productos locales"))
+        RowHeader(title, subtitle, categoryIcon(iconFor))
         // Al tocar Inicio otra vez la fila vuelve al inicio (nueva clave).
         androidx.compose.runtime.key(token) {
             LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -41,6 +41,8 @@ class InicioRowsViewModel @Inject constructor(
         val reshuffleToken: Int = 0,
         /** Fila "Productos locales": una tarjeta por presentación, tiendas intercaladas. */
         val localProducts: List<LocalProductTile> = emptyList(),
+        /** Fila "Servicios locales" (Keyla, 28 Nov 2026): transporte, guías, recreación, hospedaje. */
+        val localServices: List<LocalProductTile> = emptyList(),
         /** "Lugares turísticos": lugares públicos de la guía del destino (iOS, 24 Nov 2026). */
         val touristPlaces: List<com.buddy.app.core.data.model.ApiPlaceCard> = emptyList(),
     )
@@ -91,7 +93,7 @@ class InicioRowsViewModel @Inject constructor(
         productsJob?.cancel()
         val token = _state.value.reshuffleToken
         val first = spots.take(20)
-        if (first.isEmpty()) { _state.update { it.copy(localProducts = emptyList()) }; return }
+        if (first.isEmpty()) { _state.update { it.copy(localProducts = emptyList(), localServices = emptyList()) }; return }
         productsJob = viewModelScope.launch {
             val pages = kotlinx.coroutines.coroutineScope {
                 first.map { c ->
@@ -105,8 +107,11 @@ class InicioRowsViewModel @Inject constructor(
                 }
                 InicioRowsLogic.shuffled(tiles, token) { it.id }.takeIf { it.isNotEmpty() }
             }
-            val tiles = InicioRowsLogic.interleaveByStore(perStore, storeOf = { it.card.id })
-            _state.update { it.copy(localProducts = tiles) }
+            val (services, products) = perStore.partition { InicioRowsLogic.isServiceCategory(it.first().card.category) }
+            _state.update { it.copy(
+                localProducts = InicioRowsLogic.interleaveByStore(products, storeOf = { it.card.id }),
+                localServices = InicioRowsLogic.interleaveByStore(services, storeOf = { it.card.id }),
+            ) }
         }
     }
 

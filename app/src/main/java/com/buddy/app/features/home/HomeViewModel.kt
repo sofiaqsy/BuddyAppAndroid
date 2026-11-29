@@ -106,6 +106,8 @@ class HomeViewModel @Inject constructor(
         /** Última ubicación que pasó LocationFilter — las distancias de las cards
          *  usan esta; userLat/userLng siguen siendo el último fix para el resto. */
         val stableLat: Double? = null,
+        /** El viajero está en Villa Rica: "Cerca de ti". Si no, "En el centro de Villa Rica". */
+        val userInVillaRica: Boolean = false,
         val stableLng: Double? = null,
         /** Lugar más cercano con margen: solo esa card puede decir "Estás aquí". */
         val nearestSpotId: String? = null,
@@ -173,14 +175,18 @@ class HomeViewModel @Inject constructor(
         if (trackingJob?.isActive == true || !locationProvider.hasPermission()) return
         trackingJob = viewModelScope.launch {
             var hasStable = false
-            locationProvider.updates().collect { fix ->
-                if (!LocationFilter.accept(fix.accuracy, hasStable)) {
-                    Log.d(TAG, "📡 [gps] descartado ±${fix.accuracy?.toInt()}m (umbral ${LocationFilter.MAX_ACCURACY_M.toInt()}m)")
+            locationProvider.updates().collect { realFix ->
+                if (!LocationFilter.accept(realFix.accuracy, hasStable)) {
+                    Log.d(TAG, "📡 [gps] descartado ±${realFix.accuracy?.toInt()}m (umbral ${LocationFilter.MAX_ACCURACY_M.toInt()}m)")
                     return@collect
                 }
+                // Lejos de Villa Rica: todo se mide desde su centro (Keyla, 29 Nov 2026).
+                val (oLat, oLng) = com.buddy.app.features.home.inicio.InicioRowsLogic.origin(realFix.lat, realFix.lng)
+                val fix = realFix.copy(lat = oLat, lng = oLng)
                 val esPrimerFix = !hasStable
                 hasStable = true
-                _state.update { it.copy(stableLat = fix.lat, stableLng = fix.lng, userLat = fix.lat, userLng = fix.lng) }
+                val enVR = com.buddy.app.features.home.inicio.InicioRowsLogic.isInVillaRica(realFix.lat, realFix.lng)
+                _state.update { it.copy(stableLat = fix.lat, stableLng = fix.lng, userLat = fix.lat, userLng = fix.lng, userInVillaRica = enVR) }
                 spotsRepo.reorder(fix.lat, fix.lng)
 
                 // Primer fix del GPS → dispara /home/bootstrap (espejo de
@@ -265,7 +271,12 @@ class HomeViewModel @Inject constructor(
                 loadTripAndMatch()
                 // Con permiso los spots los pide el primer fix, con coordenadas.
                 // Pedirlos aquí también era la petición duplicada del arranque.
-                if (!locationProvider.hasPermission()) launch { spotsRepo.refresh(null, null, "load") }
+                // Sin permiso: los lugares alrededor del centro de Villa Rica (Keyla, 29 Nov 2026).
+                if (!locationProvider.hasPermission()) {
+                    val c = com.buddy.app.features.home.inicio.InicioRowsLogic
+                    _state.update { it.copy(userLat = c.VILLA_RICA_LAT, userLng = c.VILLA_RICA_LNG, userInVillaRica = false) }
+                    launch { spotsRepo.refresh(c.VILLA_RICA_LAT, c.VILLA_RICA_LNG, "load") }
+                }
                 refreshCommunityContext()
                 loadCommunityLive()  // Cargar comunidad viva en paralelo
                 refreshOpenRequest()
@@ -419,7 +430,10 @@ class HomeViewModel @Inject constructor(
         var gpsDestId: String? = null
         var gpsDestName: String? = null
         if (locationProvider.hasPermission()) {
-            val loc = known ?: locationProvider.currentLocation()
+            val loc = (known ?: locationProvider.currentLocation())?.let { l ->
+                val (a, b) = com.buddy.app.features.home.inicio.InicioRowsLogic.origin(l.lat, l.lng)
+                if (a == l.lat && b == l.lng) l else UserLocation(a, b)
+            }
             if (loc != null) {
                 _state.update { it.copy(userLat = loc.lat, userLng = loc.lng) }
                 Log.d(TAG, "resolving location lat=${loc.lat} lng=${loc.lng}")
