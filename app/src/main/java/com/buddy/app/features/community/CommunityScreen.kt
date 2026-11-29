@@ -111,7 +111,9 @@ fun CommunityScreen(
                         TravelersRow(travelers, onOpenProfile); Spacer(Modifier.height(36.dp))
                     }
                     item(key = "recent") {
-                        StoryRow("Recientes", "Lo último que compartieron", stories, true, null, { viewer = Triple("Recientes", stories, it) }, onOpenProfile)
+                        // Ordenada por fecha (Keyla, 29 Nov 2026): antes mostraba todo en el orden del servidor.
+                        val recent = CommunityLogic.recent(stories)
+                        StoryRow("Recientes", "Lo último que compartieron", recent, true, null, { viewer = Triple("Recientes", recent, it) }, onOpenProfile)
                         Spacer(Modifier.height(36.dp))
                     }
                     CommunityLogic.bigGroups(stories).forEach { (name, items) ->
