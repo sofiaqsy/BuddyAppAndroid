@@ -1,5 +1,7 @@
 package com.buddy.app.features.community
 
+import com.buddy.app.core.data.model.ApiJourneySpotRef
+import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiUserRef
 import com.buddy.app.core.designsystem.CategoryIcons
@@ -139,6 +141,27 @@ object PublicationText {
     val recommendationTags = listOf("Buena atención", "Limpio", "Buen precio", "Bien ubicado", "Para familias", "Tranquilo")
 
     fun same(a: String, b: String): Boolean = CategoryIcons.fold(a) == CategoryIcons.fold(b)
+
+    /**
+     * El lugar de una recomendación (nace sin trip). Usa `spot` si llegó; si no, el lugar ya
+     * conocido cuando es el mismo (o el trip no dice cuál): iOS TripCommentsView.recommendation.
+     */
+    fun recommendedSpot(j: ApiJourney, known: ApiPlaceCard?): ApiJourneySpotRef? {
+        if (j.tripId != null) return null
+        j.spot?.takeIf { !it.name.isNullOrBlank() }?.let { return it }
+        val c = known ?: return null
+        if (j.spotId != null && !j.spotId.equals(c.id, ignoreCase = true)) return null
+        return ApiJourneySpotRef(id = c.id, name = c.name, lat = c.lat, lng = c.lng, coverUrl = c.coverUrl)
+    }
+
+    /** La tarjeta que abre ese lugar: la conocida, o una armada con lo que trae el trip. */
+    fun placeCard(j: ApiJourney, spot: ApiJourneySpotRef, known: ApiPlaceCard?, place: String): ApiPlaceCard =
+        known ?: ApiPlaceCard(
+            id = spot.id ?: j.spotId.orEmpty(), name = spot.name.orEmpty(),
+            destinationId = j.destination?.id ?: j.destinationId,
+            destinationName = place.ifBlank { null },
+            lat = spot.lat, lng = spot.lng, coverUrl = spot.coverUrl,
+        )
 
     /** Pie: título y descripción; el título se omite cuando es el mismo destino de la cabecera. */
     fun caption(title: String?, description: String?, place: String): String {

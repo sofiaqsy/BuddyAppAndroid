@@ -412,7 +412,7 @@ class ShareOpener(private val services: PlaceServices, private val scope: kotlin
     var openingId by mutableStateOf<String?>(null); private set
 
     fun open(place: ApiPlaceCard, me: com.buddy.app.features.profile.data.ApiUser?, journeys: List<ApiJourney>, onNoPost: (ApiPlaceCard) -> Unit) {
-        YoLogic.myPostFor(journeys, place.id)?.let { CommunityNav.openPost(withAuthor(it, me)); return }
+        YoLogic.myPostFor(journeys, place.id)?.let { CommunityNav.openPost(withAuthor(it, me), spotCard = place); return }
         if (openingId != null) return
         openingId = place.id
         scope.launch {
@@ -420,7 +420,7 @@ class ShareOpener(private val services: PlaceServices, private val scope: kotlin
             val mine = g?.visits?.filter { me != null && it.travelerId.equals(me.id, ignoreCase = true) }?.maxByOrNull { it.createdAt.orEmpty() }
             val j = mine?.let { runCatching { services.place.journey(it.journeyId) }.getOrNull() }
             openingId = null
-            if (j != null) CommunityNav.openPost(withAuthor(j, me)) else onNoPost(place)
+            if (j != null) CommunityNav.openPost(withAuthor(j, me), spotCard = place) else onNoPost(place)
         }
     }
 }

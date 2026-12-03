@@ -1,5 +1,6 @@
 package com.buddy.app.features.trips.map
 
+import androidx.compose.ui.platform.testTag
 import okhttp3.MediaType.Companion.toMediaType
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.People
@@ -189,6 +191,19 @@ fun TripMapScreen(
 ) {
     val destName = journey.destination?.name ?: journey.title ?: "Trip"
     val destId = journey.destination?.id ?: journey.destinationId
+
+    // Un negocio (no un lugar turístico) tocado en el pin o en la tarjeta abre su página encima
+    // del mapa, la misma que desde Inicio (iOS openBusinessPage). El dueño que edita y
+    // «Recomendar» (el mapa abrió con un lugar ya elegido) siguen en el panel.
+    val abrirNegocio: (ApiGuideSpot) -> Boolean = { spot ->
+        val card = com.buddy.app.core.data.model.ApiPlaceCard(
+            id = spot.id, name = spot.name, category = spot.categoryName, coverUrl = spot.coverUrl,
+            lat = spot.lat, lng = spot.lng, destinationId = spot.destinationId ?: destId, destinationName = destName,
+        )
+        if (initialSpotId == null && !com.buddy.app.features.place.TouristPlaceLogic.isTourist(card)) {
+            com.buddy.app.features.place.PlaceNav.openBusiness(card); true
+        } else false
+    }
 
     // Las coordenadas del destino, pedidas solo si no vinieron. Llegando por un
     // NOMBRE (la ciudad de comunidad viva, el destino de una historia) viaja el
@@ -454,7 +469,7 @@ fun TripMapScreen(
 
     DisposableEffect(Unit) { onDispose { myLoc?.disableMyLocation(); mapRef?.onDetach() } }
 
-    Box(Modifier.fillMaxSize().background(BuddyColor.Canvas)) {
+    Box(Modifier.fillMaxSize().background(BuddyColor.Canvas).testTag("tripMapScreen")) {
         if (center != null) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -578,7 +593,7 @@ fun TripMapScreen(
                                     // rail: el pin que se acaba de tocar ya está
                                     // a la vista y bajo el dedo, y recentrarlo
                                     // lo movería justo donde el dedo lo suelta.
-                                    selectedSpotId = spot.id
+                                    if (!abrirNegocio(spot)) selectedSpotId = spot.id
                                     true
                                 }
                             },
@@ -662,10 +677,12 @@ fun TripMapScreen(
                     .shadow(6.dp, CircleShape)
                     .clip(CircleShape)
                     .background(Color.White)
-                    .clickable(onClick = onBack),
+                    // Con la lista abierta, la flecha baja y vuelve al mapa (iOS «Ver el mapa»).
+                    .clickable { if (sheet.expanded) sheet.expand(false) else onBack() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "Volver", tint = BuddyColor.Ink)
+                if (sheet.expanded) Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Ver el mapa", tint = BuddyColor.Ink)
+                else Icon(Icons.Filled.ChevronLeft, contentDescription = "Volver", tint = BuddyColor.Ink)
             }
             // Sin el nombre del destino arriba (Keyla, 23 Nov 2026: innecesario),
             // igual que iOS: solo el botón de volver.
@@ -823,6 +840,7 @@ fun TripMapScreen(
                         expanded = sheet.expanded,
                         gridState = placesGrid,
                         onSelect = { elegido ->
+                            if (abrirNegocio(elegido)) return@RailDeLugares
                             selectedSpotId = elegido.id
                             mapRef?.controller?.animateTo(
                                 GeoPoint(elegido.lat, elegido.lng), ZoomLugar, DuracionZoomMs,

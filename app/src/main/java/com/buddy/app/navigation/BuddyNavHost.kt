@@ -26,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import com.buddy.app.core.designsystem.BuddyColor
@@ -90,23 +91,6 @@ fun BuddyRoot() {
     var bookJourney by androidx.compose.runtime.remember {
         mutableStateOf<Triple<com.buddy.app.core.data.model.ApiJourney, Int, Boolean>?>(null)
     }
-    // Mapa del trip a pantalla completa (espejo de TripDetailView en iOS)
-    var mapJourney by androidx.compose.runtime.remember {
-        mutableStateOf<com.buddy.app.core.data.model.ApiJourney?>(null)
-    }
-    /** El lugar que venía elegido al abrir el mapa, si se llegó tocando UNO
-     *  concreto. Nulo cuando lo que se abrió es el destino entero. */
-    var mapSpotId by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
-    /** La tarjeta del lugar tocado, por si no está en el mapa (sin local físico). */
-    var mapSpotCard by androidx.compose.runtime.remember { mutableStateOf<com.buddy.app.features.trips.map.ApiGuideSpot?>(null) }
-    var mapRecommend by androidx.compose.runtime.remember { mutableStateOf(false) }
-    /** Perfil de otra persona, como capa encima de la app.
-     *
-     *  Encima y no en lugar de: montarlo con un `return` desmontaría el tab de
-     *  debajo y volver reiniciaría su scroll y su estado. */
-    var perfilAbierto by androidx.compose.runtime.remember {
-        mutableStateOf<Triple<String, String?, String?>?>(null)
-    }
     /** Sube con cada re-tap del tab Trips: la pantalla vuelve arriba y
      *  recarga las historias. */
     var tripsScrollToTop by androidx.compose.runtime.remember { mutableStateOf(0) }
@@ -142,30 +126,9 @@ fun BuddyRoot() {
     // El mapa del destino de un lugar con ese lugar elegido (el panel de siempre). Lo usan la
     // ciudad (comunidad viva) y el dueño que quiere editar su negocio.
     val abrirMapa: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
-        val destId = card.destinationId
-        if (destId != null) {
-            // Tocar un LUGAR abre el mapa con ese lugar ya elegido;
-            // tocar una ciudad (comunidad viva) abre el destino
-            // entero. Se distinguen por el id: la ciudad viaja como
-            // tarjeta sintética cuyo id ES el del destino.
-            mapSpotId = card.id.takeIf { it != destId }
-            mapSpotCard = com.buddy.app.features.trips.map.ApiGuideSpot(
-                id = card.id, name = card.name, lat = card.lat ?: 0.0, lng = card.lng ?: 0.0,
-                coverUrl = card.coverUrl, destinationId = destId)
-            mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                id = card.id,
-                title = card.destinationName ?: card.name,
-                status = "active",
-                destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                    id = destId,
-                    name = card.destinationName ?: card.name,
-                    city = card.destinationName ?: card.name,
-                    lat = card.lat,
-                    lng = card.lng,
-                ),
-                destinationId = destId,
-            )
-        }
+        // Tocar un LUGAR abre el mapa con ese lugar ya elegido; tocar una ciudad (comunidad viva)
+        // abre el destino entero: la ciudad viaja como tarjeta cuyo id ES el del destino.
+        com.buddy.app.features.place.PlaceNav.openSpotOnMap(card)
     }
     // Abre un lugar desde Inicio, Buscar, Listado y «Cerca de aquí» (iOS PlaceDestination):
     // miradores, naturaleza y plaza → su ficha turística; los negocios → su ficha propia
@@ -179,8 +142,8 @@ fun BuddyRoot() {
     val vistaRaiz = androidx.compose.ui.platform.LocalView.current
     val sistemaOscuro = androidx.compose.foundation.isSystemInDarkTheme()
     val inicioVerde = selectedTab == AppTab.Inicio && com.buddy.app.features.home.inicio.InicioChrome.headerVisible &&
-        !conversacionAbierta && mapJourney == null && workspaceJourney == null && bookJourney == null &&
-        openChatId == null && !misTripsOpen && perfilAbierto == null &&
+        !conversacionAbierta && workspaceJourney == null && bookJourney == null &&
+        openChatId == null && !misTripsOpen &&
         com.buddy.app.features.community.CommunityNav.post == null && com.buddy.app.features.community.CommunityNav.city == null &&
         com.buddy.app.features.home.inicio.InicioNav.buscar == null && com.buddy.app.features.home.inicio.InicioNav.listado == null &&
         !com.buddy.app.features.place.PlaceNav.isOpen
@@ -202,26 +165,6 @@ fun BuddyRoot() {
             onOpenTrips = { conversacionAbierta = false; selectedTab = AppTab.Trips },
             onOpenConexiones = { conversacionAbierta = false; selectedTab = AppTab.Conexiones },
             onClose = { conversacionAbierta = false },
-        )
-        return
-    }
-
-    // Mapa del trip → pantalla completa sin tab bar (como TripDetailView, iOS)
-    mapJourney?.let { journey ->
-        // Mapa: el arrastre del borde lo haría el mapa (se desplaza con el
-        // dedo), así que aquí solo el volver del sistema — no lo tenía.
-        androidx.activity.compose.BackHandler { mapJourney = null; mapSpotId = null; mapRecommend = false }
-        com.buddy.app.features.trips.map.TripMapScreen(
-            recommendMode = mapRecommend,
-            journey = journey,
-            initialSpotId = mapSpotId,
-            initialSpot = mapSpotCard?.takeIf { it.id == mapSpotId },
-            canRecommend = conexionesState.isApprovedBuddy || mapRecommend,
-            onOpenBook = { j, page, isStandaloneShare ->
-                mapJourney = null; mapSpotId = null
-                bookJourney = Triple(j, page, isStandaloneShare)
-            },
-            onBack = { mapJourney = null; mapSpotId = null; mapRecommend = false },
         )
         return
     }
@@ -276,19 +219,7 @@ fun BuddyRoot() {
 
     // Lugar para recomendar (Yo y «Ver N»): su ficha en el mapa con «Añadir foto».
     val recommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
-        val destId = card.destinationId
-        if (destId != null) {
-            mapRecommend = true
-            mapSpotId = card.id
-            mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                id = card.id, title = card.destinationName ?: card.name, status = "active",
-                destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                    id = destId, name = card.destinationName ?: card.name,
-                    city = card.destinationName ?: card.name, lat = card.lat, lng = card.lng,
-                ),
-                destinationId = destId,
-            )
-        }
+        com.buddy.app.features.place.PlaceNav.openSpotOnMap(card, recommend = true)
     }
 
     // Box y no dos hermanos sueltos: el perfil se dibuja ENCIMA del Scaffold,
@@ -361,20 +292,13 @@ fun BuddyRoot() {
                 // El mapa del destino al que pertenece el lugar — el mismo que
                 // abre un trip. Sin destination_id no hay guía que abrir y el
                 // tap no hace nada, igual que en iOS.
-                onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
+                onOpenProfile = { id, nombre, avatar -> com.buddy.app.features.place.PlaceNav.openTraveler(id, nombre, avatar) },
                 onOpenPlace = abrirLugar,
             )
             AppTab.Trips -> com.buddy.app.features.community.CommunityScreen(
                 modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
-                onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
-                onOpenDestination = { destId, name ->
-                    mapSpotId = null
-                    mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                        id = destId, title = name, status = "active",
-                        destination = com.buddy.app.core.data.model.ApiDestinationRef(id = destId, name = name, city = name),
-                        destinationId = destId,
-                    )
-                },
+                onOpenProfile = { id, nombre, avatar -> com.buddy.app.features.place.PlaceNav.openTraveler(id, nombre, avatar) },
+                onOpenDestination = { destId, name -> com.buddy.app.features.place.PlaceNav.openDestination(destId, name) },
                 // «+»: el mismo flujo que Yo «Nuevo trip» (iOS, Keyla 1 Dic 2026).
                 onNewTrip = {
                     workspaceJourney = tripsVm.state.value.selectedTrip
@@ -386,7 +310,7 @@ fun BuddyRoot() {
             // Sin trips en Conexiones (Keyla, 23 Nov 2026): el botón lleva a Inicio.
             AppTab.Conexiones -> ConexionesScreen(modifier, onOpenTrips = { selectedTab = AppTab.Inicio },
                 businessFarmId = activeBusiness?.farmId, businessName = activeBusiness?.name,
-                onOpenTraveler = { id, name -> perfilAbierto = Triple(id, name, null) })
+                onOpenTraveler = { id, name -> com.buddy.app.features.place.PlaceNav.openTraveler(id, name, null) })
             AppTab.Yo -> if (activeBusiness != null) com.buddy.app.features.business.BusinessHomeScreen(
                 activeBusiness,
                 modifier,
@@ -396,43 +320,13 @@ fun BuddyRoot() {
                     com.buddy.app.features.business.BusinessStore.clear(appCtx)
                 },
                 // Tocar una ubicación abre el lugar en el mapa, como desde Inicio (iOS).
-                onOpenPlace = { card ->
-                    val destId = card.destinationId
-                    if (destId != null) {
-                        mapSpotId = card.id
-                        mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                            id = card.id, title = card.destinationName ?: card.name, status = "active",
-                            destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                                id = destId, name = card.destinationName ?: card.name,
-                                city = card.destinationName ?: card.name, lat = card.lat, lng = card.lng,
-                            ),
-                            destinationId = destId,
-                        )
-                    }
-                },
+                onOpenPlace = abrirLugar,
             ) else YoScreen(
                 modifier,
                 onOpenTrips = { misTripsOpen = true },
                 onOpenTripEditor = { workspaceJourney = it },
                 onRecommendPlace = recommendPlace,
-                onOpenPlace = { card ->
-                    val destId = card.destinationId
-                    if (destId != null) {
-                        mapSpotId = card.id.takeIf { it != destId }
-                        mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                            id = card.id,
-                            title = card.destinationName ?: card.name,
-                            status = "active",
-                            destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                                id = destId,
-                                name = card.destinationName ?: card.name,
-                                city = card.destinationName ?: card.name,
-                                lat = card.lat, lng = card.lng,
-                            ),
-                            destinationId = destId,
-                        )
-                    }
-                },
+                onOpenPlace = abrirLugar,
                 onOpenBook = { journey, page, isStandaloneShare ->
                     bookJourney = Triple(journey, page, isStandaloneShare)
                 },
@@ -459,7 +353,7 @@ fun BuddyRoot() {
                 target = com.buddy.app.features.businesschat.BusinessChatTarget(title = title, conversationId = id, spotId = conv?.spotId,
                     photoUrl = com.buddy.app.features.businesschat.BusinessPhotos.photo(conv?.spotId, conv?.photoUrl), category = conv?.category),
                 onClose = { com.buddy.app.features.businesschat.BizChatLinks.pending.value = null; bizInboxVm.load(activeFarmForBadge) },
-                onOpenTraveler = { tid, name -> perfilAbierto = Triple(tid, name, null) },
+                onOpenTraveler = { tid, name -> com.buddy.app.features.place.PlaceNav.openTraveler(tid, name, null) },
             )
         }
     }
@@ -478,30 +372,13 @@ fun BuddyRoot() {
                     embedded = true,
                 onTripCancelled = { misTripsOpen = false },
                 onOpenTripEditor = { misTripsOpen = false; workspaceJourney = it },
-                onOpenPlace = { card ->
-                    val destId = card.destinationId
-                    if (destId != null) {
-                        mapSpotId = card.id.takeIf { it != destId }
-                        mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                            id = card.id,
-                            title = card.destinationName ?: card.name,
-                            status = "active",
-                            destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                                id = destId,
-                                name = card.destinationName ?: card.name,
-                                city = card.destinationName ?: card.name,
-                                lat = card.lat, lng = card.lng,
-                            ),
-                            destinationId = destId,
-                        )
-                    }
-                },
+                onOpenPlace = abrirLugar,
                 onOpenConexiones = { selectedTab = AppTab.Conexiones },
                 onOpenBook = { journey, page, isStandaloneShare -> bookJourney = Triple(journey, page, isStandaloneShare) },
-                onOpenMap = { mapJourney = it; mapSpotId = null },
+                onOpenMap = { com.buddy.app.features.place.PlaceNav.openMap(com.buddy.app.features.place.PlaceNav.MapRoute(it)) },
                 onPublished = { selectedTab = AppTab.Inicio },
                 isApprovedBuddy = conexionesState.isApprovedBuddy,
-                onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
+                onOpenProfile = { id, nombre, avatar -> com.buddy.app.features.place.PlaceNav.openTraveler(id, nombre, avatar) },
                 scrollToTopToken = tripsScrollToTop,
                 onOpenChat = { matchId -> openChatCategory = null; openChatId = matchId },
             )
@@ -517,7 +394,7 @@ fun BuddyRoot() {
                 com.buddy.app.features.community.CommunityCityScreen(
                     route = route,
                     onClose = { com.buddy.app.features.community.CommunityNav.closeCity() },
-                    onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
+                    onOpenProfile = { id, nombre, avatar -> com.buddy.app.features.place.PlaceNav.openTraveler(id, nombre, avatar) },
                 )
             }
         }
@@ -563,109 +440,110 @@ fun BuddyRoot() {
         }
     }
 
-    // Perfil de otro viajero: debajo de las páginas de lugares, que se abren desde él.
-    perfilAbierto?.let { (id, nombre, avatar) ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(BuddyColor.Canvas)
-                .pointerInput(Unit) {},
-        ) {
-            // Mi propio perfil se muestra como la pantalla del tab Yo, que no
-            // trae flecha de volver: sin esto, el botón del sistema saldría de
-            // la app en vez de cerrar la capa.
-            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { perfilAbierto = null }) {
-            com.buddy.app.features.profile.UserProfileScreen(
-                travelerId = id,
-                previewName = nombre,
-                previewAvatarUrl = avatar,
-                onBack = { perfilAbierto = null },
-                onOpenTrips = { perfilAbierto = null; misTripsOpen = true },
-                onOpenPlace = abrirLugar,
-                vm = androidx.hilt.navigation.compose.hiltViewModel(key = id),
-            )
-            }
-        }
-    }
-
     // Yo: Ajustes, Editar perfil, Cambiar de cuenta y «Ver N» (sin barra de pestañas).
     com.buddy.app.features.profile.YoOverlays(onRecommendPlace = recommendPlace)
 
-    // Páginas de lugares apiladas como la navegación de iOS (ficha turística o del negocio,
-    // «Ver N», producto, pedir reserva, chat con el negocio): encima de Inicio, Buscar y
-    // Listado; la Publicación que abre una foto va encima de ellas. Volver quita la de arriba.
+    // Páginas apiladas como la navegación de iOS (ficha turística o del negocio, «Ver N»,
+    // producto, pedir reserva, chat con el negocio, la Publicación y el perfil de otro
+    // viajero): encima de Inicio, Buscar, Listado y Yo. Volver quita la de arriba.
     androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides fixReal) {
         val place = com.buddy.app.features.place.PlaceNav
         place.stack.forEachIndexed { i, screen ->
             androidx.compose.runtime.key(i, screen) {
                 val fondo = when (screen) {
                     is com.buddy.app.features.place.PlaceNav.Screen.Tourist -> androidx.compose.ui.graphics.Color.White
-                    is com.buddy.app.features.place.PlaceNav.Screen.Chat -> BuddyColor.Canvas
+                    is com.buddy.app.features.place.PlaceNav.Screen.Chat,
+                    is com.buddy.app.features.place.PlaceNav.Screen.Traveler -> BuddyColor.Canvas
                     else -> BuddyColor.Lienzo
                 }
                 // Las de abajo siguen armadas (volver las deja como estaban), pero TalkBack solo lee la de arriba.
+                // invisibleToUser y no clearAndSetSemantics: cambiar a ese modificador al tapar la página
+                // la devolvía arriba (se perdía el scroll al volver).
                 val tapada = i < place.stack.lastIndex
-                Box(Modifier.fillMaxSize().background(fondo).pointerInput(Unit) {}
-                        .then(if (tapada) Modifier.clearAndSetSemantics {} else Modifier)) {
-                    com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { place.back() }) {
-                        when (screen) {
-                            is com.buddy.app.features.place.PlaceNav.Screen.Tourist ->
-                                com.buddy.app.features.place.TouristPlaceScreen(card = screen.card, onClose = { place.back() }, onOpenPlace = abrirLugar)
-                            is com.buddy.app.features.place.PlaceNav.Screen.Business ->
-                                // El dueño edita en el panel de siempre, en el mapa; al cerrarlo vuelve aquí.
-                                com.buddy.app.features.place.BusinessPageScreen(card = screen.card, onClose = { place.back() }, onEdit = abrirMapa)
-                            is com.buddy.app.features.place.PlaceNav.Screen.Products ->
-                                com.buddy.app.features.place.BusinessProductsScreen(card = screen.card, onClose = { place.back() })
-                            is com.buddy.app.features.place.PlaceNav.Screen.Product ->
-                                com.buddy.app.features.place.ProductDetailScreen(route = screen.route, onClose = { place.back() })
-                            is com.buddy.app.features.place.PlaceNav.Screen.Reserve ->
-                                com.buddy.app.features.place.ServiceReserveScreen(route = screen.route, onClose = { place.back() })
-                            is com.buddy.app.features.place.PlaceNav.Screen.Chat ->
-                                com.buddy.app.features.businesschat.BusinessChatScreen(target = screen.target, onClose = { place.back() })
-                            is com.buddy.app.features.place.PlaceNav.Screen.Community ->
-                                com.buddy.app.features.place.PlaceCommunityScreen(route = screen.route, onClose = { place.back() })
-                        }
+                val pagina: @Composable () -> Unit = {
+                    when (screen) {
+                        is com.buddy.app.features.place.PlaceNav.Screen.Tourist ->
+                            com.buddy.app.features.place.TouristPlaceScreen(card = screen.card, onClose = { place.back() }, onOpenPlace = abrirLugar)
+                        is com.buddy.app.features.place.PlaceNav.Screen.Business ->
+                            // El dueño edita en el panel de siempre, en el mapa; al cerrarlo vuelve aquí.
+                            com.buddy.app.features.place.BusinessPageScreen(card = screen.card, onClose = { place.back() }, onEdit = abrirMapa)
+                        is com.buddy.app.features.place.PlaceNav.Screen.Products ->
+                            com.buddy.app.features.place.BusinessProductsScreen(card = screen.card, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.Product ->
+                            com.buddy.app.features.place.ProductDetailScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.Reserve ->
+                            com.buddy.app.features.place.ServiceReserveScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.Chat ->
+                            com.buddy.app.features.businesschat.BusinessChatScreen(target = screen.target, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.Community ->
+                            com.buddy.app.features.place.PlaceCommunityScreen(route = screen.route, onClose = { place.back() })
+                        // Perfil de otro viajero (iOS TravelerProfileView, con push).
+                        is com.buddy.app.features.place.PlaceNav.Screen.Traveler ->
+                            com.buddy.app.features.profile.UserProfileScreen(
+                                travelerId = screen.id,
+                                previewName = screen.name,
+                                previewAvatarUrl = screen.avatarUrl,
+                                onBack = { place.back() },
+                                // Mis trips vive debajo de la pila: se cierra para que se vea.
+                                onOpenTrips = { place.closeAll(); misTripsOpen = true },
+                                onOpenPlace = abrirLugar,
+                                vm = androidx.hilt.navigation.compose.hiltViewModel(key = "traveler-$i-${screen.id}"),
+                            )
+                        // «Comunidad · Publicación»: la misma página desde cualquier entrada (estándar
+                        // de publicaciones, Keyla 1 Dic 2026). Su lugar abre la ficha (iOS PlaceDestination).
+                        is com.buddy.app.features.place.PlaceNav.Screen.Post ->
+                            com.buddy.app.features.community.PublicationScreen(
+                                journey = screen.route.journey,
+                                startAtComments = screen.route.comments,
+                                spotCard = screen.route.spotCard,
+                                onClose = { place.back() },
+                                onOpenPlace = { c -> abrirLugar(openPlaceCard(c.id) ?: c) },
+                            )
+                        // Mapa del destino (iOS TripDetailView).
+                        is com.buddy.app.features.place.PlaceNav.Screen.Map ->
+                            com.buddy.app.features.trips.map.TripMapScreen(
+                                recommendMode = screen.route.recommend,
+                                journey = screen.route.journey,
+                                initialSpotId = screen.route.spotId,
+                                initialSpot = screen.route.spot,
+                                canRecommend = conexionesState.isApprovedBuddy || screen.route.recommend,
+                                onOpenBook = { j, page, isStandaloneShare ->
+                                    place.back()
+                                    bookJourney = Triple(j, page, isStandaloneShare)
+                                },
+                                onBack = { place.back() },
+                            )
                     }
+                }
+                Box(Modifier.fillMaxSize().background(fondo).pointerInput(Unit) {}
+                        .semantics { if (tapada) invisibleToUser() }) {
+                    if (screen is com.buddy.app.features.place.PlaceNav.Screen.Map) {
+                        // Mapa: el arrastre del borde lo haría el mapa (se desplaza con el dedo),
+                        // así que aquí solo el volver del sistema.
+                        androidx.activity.compose.BackHandler { place.back() }
+                        pagina()
+                    } else com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { place.back() }) { pagina() }
                 }
             }
         }
     }
 
-    // «Comunidad · Publicación»: la misma página desde cualquier entrada (estándar
-    // de publicaciones, Keyla 1 Dic 2026), encima de todo y sin barra de pestañas.
-    com.buddy.app.features.community.CommunityNav.post?.let { route ->
-        Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).pointerInput(Unit) {}) {
-            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { com.buddy.app.features.community.CommunityNav.closePost() }) {
-                androidx.compose.runtime.key(route.journey.id) {
-                    com.buddy.app.features.community.PublicationScreen(
-                        journey = route.journey,
-                        startAtComments = route.comments,
-                        onClose = { com.buddy.app.features.community.CommunityNav.closePost() },
-                        // Recomendación: el lugar en el mapa de su destino.
-                        onOpenPlace = { j ->
-                            val spot = j.spot
-                            val destId = j.destination?.id ?: j.destinationId
-                            if (spot?.id != null && destId != null) {
-                                val destName = j.destination?.name ?: j.place?.name ?: (spot.name ?: "")
-                                mapSpotId = spot.id
-                                mapSpotCard = com.buddy.app.features.trips.map.ApiGuideSpot(
-                                    id = spot.id, name = spot.name ?: "", lat = spot.lat ?: 0.0, lng = spot.lng ?: 0.0,
-                                    coverUrl = spot.coverUrl, destinationId = destId)
-                                mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                                    id = spot.id, title = destName, status = "active",
-                                    destination = com.buddy.app.core.data.model.ApiDestinationRef(id = destId, name = destName, city = destName),
-                                    destinationId = destId,
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
     }
 }
 
+
+/**
+ * Si ese lugar ya está abierto debajo, su tarjeta (trae la categoría, que decide ficha
+ * turística o del negocio).
+ */
+private fun openPlaceCard(id: String): com.buddy.app.core.data.model.ApiPlaceCard? =
+    com.buddy.app.features.place.PlaceNav.stack.firstNotNullOfOrNull { s ->
+        when (s) {
+            is com.buddy.app.features.place.PlaceNav.Screen.Tourist -> s.card
+            is com.buddy.app.features.place.PlaceNav.Screen.Business -> s.card
+            else -> null
+        }?.takeIf { it.id.equals(id, ignoreCase = true) }
+    }
 
 /** "Tu sesión expiró" — la cuenta sigue existiendo; se recupera iniciando
  *  sesión con la misma cuenta de Google. No se puede cerrar sin elegir:

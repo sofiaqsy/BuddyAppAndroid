@@ -246,7 +246,8 @@ object TravelerPhotoUpload {
 /**
  * Las páginas de un lugar como capas sobre la app, sin barra de pestañas, apiladas como la
  * navegación de iOS: ficha turística o del negocio, «Ver N», detalle de producto, pedir
- * reserva y el chat con el negocio. Volver quita la de arriba. Las dibuja BuddyNavHost.
+ * reserva, el chat con el negocio y la Publicación. Volver quita la de arriba. Las dibuja
+ * BuddyNavHost.
  */
 object PlaceNav {
     data class CommunityRoute(val spotId: String, val placeName: String, val canUpload: Boolean)
@@ -261,7 +262,25 @@ object PlaceNav {
         data class Reserve(val route: ReserveRoute) : Screen
         data class Chat(val target: BusinessChatTarget) : Screen
         data class Community(val route: CommunityRoute) : Screen
+        /** La página Publicación: en la misma pila, así un lugar abierto desde ella queda
+         *  encima y volver regresa a la publicación (iOS NavigationStack). */
+        data class Post(val route: com.buddy.app.features.community.CommunityNav.PostRoute) : Screen
+        /** El perfil de otro viajero: también en la pila, así perfil, publicación y lugar se
+         *  abren en cualquier orden y volver regresa siempre a la anterior. */
+        data class Traveler(val id: String, val name: String? = null, val avatarUrl: String? = null) : Screen
+        /** El mapa del destino (iOS TripDetailView). En la pila: un negocio tocado en el mapa abre
+         *  su página encima, y volver regresa al mapa como estaba. */
+        data class Map(val route: MapRoute) : Screen
     }
+
+    /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta
+     *  por si no tiene pin. [recommend]: abierto desde «Recomendar», Fotos primero. */
+    data class MapRoute(
+        val journey: com.buddy.app.core.data.model.ApiJourney,
+        val spotId: String? = null,
+        val spot: com.buddy.app.features.trips.map.ApiGuideSpot? = null,
+        val recommend: Boolean = false,
+    )
 
     val stack = mutableStateListOf<Screen>()
     val isOpen: Boolean get() = stack.isNotEmpty()
@@ -282,6 +301,36 @@ object PlaceNav {
     fun openCommunity(route: CommunityRoute) = open(Screen.Community(route))
     fun openChat(target: BusinessChatTarget) = open(Screen.Chat(target))
 
+    fun openMap(route: MapRoute) = open(Screen.Map(route))
+
+    /** El mapa entero de un destino (una ciudad, «Ver todo»). */
+    fun openDestination(destId: String, name: String, lat: Double? = null, lng: Double? = null) = openMap(MapRoute(
+        com.buddy.app.core.data.model.ApiJourney(
+            id = destId, title = name, status = "active",
+            destination = com.buddy.app.core.data.model.ApiDestinationRef(id = destId, name = name, city = name, lat = lat, lng = lng),
+            destinationId = destId,
+        )))
+
+    /** El mapa del destino de un lugar con ese lugar ya elegido (su panel). */
+    fun openSpotOnMap(card: ApiPlaceCard, recommend: Boolean = false) {
+        val destId = card.destinationId ?: return
+        val name = card.destinationName ?: card.name
+        val spotId = card.id.takeIf { it != destId }
+        openMap(MapRoute(
+            journey = com.buddy.app.core.data.model.ApiJourney(
+                id = card.id, title = name, status = "active",
+                destination = com.buddy.app.core.data.model.ApiDestinationRef(id = destId, name = name, city = name, lat = card.lat, lng = card.lng),
+                destinationId = destId,
+            ),
+            spotId = spotId,
+            spot = spotId?.let {
+                com.buddy.app.features.trips.map.ApiGuideSpot(id = card.id, name = card.name, lat = card.lat ?: 0.0, lng = card.lng ?: 0.0,
+                    coverUrl = card.coverUrl, destinationId = destId)
+            },
+            recommend = recommend,
+        ))
+    }
+    fun openTraveler(id: String, name: String? = null, avatarUrl: String? = null) = open(Screen.Traveler(id, name, avatarUrl))
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     fun closeAll() = stack.clear()
 }

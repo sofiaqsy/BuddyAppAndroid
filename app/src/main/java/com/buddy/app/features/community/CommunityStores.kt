@@ -1,5 +1,6 @@
 package com.buddy.app.features.community
 
+import com.buddy.app.features.place.PlaceNav
 import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -119,14 +120,20 @@ object CommentCounts {
  * 1 Dic 2026): todo trip abre esta misma página, desde cualquier pantalla.
  */
 object CommunityNav {
-    data class PostRoute(val journey: ApiJourney, val comments: Boolean = false)
+    /** [spotCard]: el lugar ya conocido (Yo); GET /journeys/:id trae spot_id pero no `spot` (iOS TripPostRoute). */
+    data class PostRoute(val journey: ApiJourney, val comments: Boolean = false,
+                         val spotCard: com.buddy.app.core.data.model.ApiPlaceCard? = null)
     data class CityRoute(val name: String, val journeys: List<ApiJourney>)
 
-    var post by mutableStateOf<PostRoute?>(null); private set
     var city by mutableStateOf<CityRoute?>(null); private set
 
-    fun openPost(j: ApiJourney, comments: Boolean = false) { post = PostRoute(j, comments) }
-    fun closePost() { post = null }
+    /** La Publicación de arriba, si la página de arriba es una. Vive en la pila de PlaceNav:
+     *  un lugar abierto desde ella queda encima y volver regresa a ella (como iOS). */
+    val post: PostRoute? get() = (PlaceNav.stack.lastOrNull() as? PlaceNav.Screen.Post)?.route
+
+    fun openPost(j: ApiJourney, comments: Boolean = false, spotCard: com.buddy.app.core.data.model.ApiPlaceCard? = null) =
+        PlaceNav.open(PlaceNav.Screen.Post(PostRoute(j, comments, spotCard)))
+    fun closePost() { if (PlaceNav.stack.lastOrNull() is PlaceNav.Screen.Post) PlaceNav.back() }
     fun openCity(name: String, journeys: List<ApiJourney>) { city = CityRoute(name, journeys) }
     fun closeCity() { city = null }
 }

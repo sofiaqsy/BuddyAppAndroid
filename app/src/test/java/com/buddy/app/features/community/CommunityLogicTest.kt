@@ -5,6 +5,7 @@ import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiUserRef
 import com.buddy.app.core.data.model.ApiJourneyPlaceRef
 import com.buddy.app.core.data.model.ApiJourneySpotRef
+import com.buddy.app.core.data.model.ApiPlaceCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -117,5 +118,36 @@ class CommunityLogicTest {
         fun c(id: String, parent: String? = null) = TripComment(id = id, parentId = parent)
         assertEquals(listOf("a", "a1", "a2", "b", "b1"),
             orderedComments(listOf(c("a"), c("b"), c("a1", "a"), c("b1", "b"), c("a2", "a"))).map { it.id })
+    }
+
+    // ── Lugar de una recomendación (iOS TripCommentsView.recommendation, spotCard de Yo) ──
+
+    private val moali = ApiPlaceCard(id = "S1", name = "Moali", category = "Tostadurías", lat = -10.7, lng = -75.2)
+
+    @Test fun recommendedSpot_usesSpotWhenTheServerSendsIt() {
+        val rec = j("1", "Villa Rica").copy(spot = ApiJourneySpotRef(id = "S9", name = "Finca Rosal"))
+        assertEquals("Finca Rosal", PublicationText.recommendedSpot(rec, moali)?.name)
+    }
+
+    @Test fun recommendedSpot_fallsBackToTheKnownPlaceOnlyWhenItIsTheSame() {
+        val sinSpot = j("1", "Villa Rica")
+        assertEquals("Moali", PublicationText.recommendedSpot(sinSpot, moali)?.name)
+        assertEquals("Moali", PublicationText.recommendedSpot(sinSpot.copy(spotId = "s1"), moali)?.name)
+        assertNull(PublicationText.recommendedSpot(sinSpot.copy(spotId = "OTRO"), moali))
+        assertNull(PublicationText.recommendedSpot(sinSpot, null))
+    }
+
+    @Test fun recommendedSpot_aTripPhotoIsNeverARecommendation() {
+        val foto = j("1", "Villa Rica").copy(tripId = "T1", spot = ApiJourneySpotRef(id = "S9", name = "Finca Rosal"))
+        assertNull(PublicationText.recommendedSpot(foto, moali))
+    }
+
+    @Test fun placeCard_prefersTheKnownCardSoTheCategoryPicksThePage() {
+        val rec = j("1", "Villa Rica", destId = "D1")
+        val spot = ApiJourneySpotRef(id = "S1", name = "Moali", coverUrl = "c")
+        assertEquals(moali, PublicationText.placeCard(rec, spot, moali, "Villa Rica"))
+        val built = PublicationText.placeCard(rec, spot, null, "Villa Rica")
+        assertEquals("S1", built.id); assertEquals("Moali", built.name); assertEquals("D1", built.destinationId)
+        assertEquals("Villa Rica", built.destinationName); assertEquals("c", built.coverUrl)
     }
 }

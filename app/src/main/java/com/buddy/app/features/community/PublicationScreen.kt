@@ -116,8 +116,10 @@ fun PublicationScreen(
     journey: ApiJourney,
     startAtComments: Boolean = false,
     onClose: () -> Unit,
-    /** Recomendación: tocar el lugar abre su página. */
-    onOpenPlace: (ApiJourney) -> Unit = {},
+    /** Lugar ya conocido (Yo): GET /journeys/:id trae spot_id pero no `spot` (iOS spotCard). */
+    spotCard: com.buddy.app.core.data.model.ApiPlaceCard? = null,
+    /** Recomendación: tocar el lugar abre su página (iOS PlaceDestination). */
+    onOpenPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -287,9 +289,13 @@ fun PublicationScreen(
                 }
             }
             item(key = "caption") {
-                val spot = journey.spot
-                if (journey.tripId == null && spot?.name != null) {
-                    RecommendationCaption(journey, spot.name, spot.coverUrl ?: CommunityLogic.cover(journey), place) { onOpenPlace(journey) }
+                val spot = PublicationText.recommendedSpot(journey, spotCard)
+                if (spot != null) {
+                    val sub = listOfNotNull(spotCard?.category, place).filter { it.isNotBlank() }.joinToString(" · ")
+                    RecommendationCaption(journey, spot.name.orEmpty(), spot.coverUrl ?: CommunityLogic.cover(journey), sub) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenPlace(PublicationText.placeCard(journey, spot, spotCard, place))
+                    }
                 } else PlainCaption(journey, author, place)
             }
             item(key = "commentsTitle") {

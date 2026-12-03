@@ -1,5 +1,6 @@
 package com.buddy.app.features.trips.map
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,6 +85,7 @@ fun PlacePhotoCard(
 ) {
     Column(
         Modifier
+            .testTag("mapPlaceCard")
             .width(width)
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
