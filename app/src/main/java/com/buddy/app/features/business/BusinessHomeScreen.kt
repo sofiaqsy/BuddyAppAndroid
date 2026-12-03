@@ -947,7 +947,7 @@ private fun AddLocationStep2(picked: PickedLocation, businessName: String, modif
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BuddyColor.Surface).clickable(onClick = onBack).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
-                    com.buddy.app.features.home.inicio.LocationPin(Modifier.size(16.dp))
+                    com.buddy.app.core.designsystem.components.LocationPin(height = 16.dp)
                 }
                 Text(picked.label ?: street ?: "Punto en el mapa", style = BuddyType.FootnoteBold, color = BuddyColor.Ink,
                     maxLines = 2, modifier = Modifier.weight(1f))

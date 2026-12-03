@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -87,11 +89,20 @@ fun BuddyTabBar(
                     BadgedBox(badge = {
                         if (badge > 0) com.buddy.app.core.designsystem.components.UnreadBadge(badge)
                     }) {
-                        Icon(
-                            imageVector = if (active) tab.activeIcon else tab.icon,
-                            contentDescription = stringResource(tab.label),
-                            tint = androidx.compose.animation.animateColorAsState(if (active) BuddyColor.Brand else BuddyColor.TabBarInactive, label = "tabTint").value,
-                        )
+                        val tint = androidx.compose.animation.animateColorAsState(if (active) BuddyColor.Brand else BuddyColor.TabBarInactive, label = "tabTint").value
+                        if (tab == AppTab.Yo && yoLabel != null) {
+                            // Modo negocio: tienda, como iOS (storefront); Buddy aún no tiene ese dibujo.
+                            Icon(
+                                imageVector = if (active) androidx.compose.material.icons.Icons.Filled.Storefront
+                                              else androidx.compose.material.icons.Icons.Outlined.Storefront,
+                                contentDescription = null, tint = tint,
+                            )
+                        } else {
+                            // Íconos propios de Buddy (iOS tabIcon, 1 Dic 2026); la etiqueta de abajo dice el nombre.
+                            com.buddy.app.core.designsystem.components.BuddyIcon(
+                                if (active) tab.buddyIconActive else tab.buddyIcon, size = 24.dp, color = tint,
+                            )
+                        }
                     }
                     // Con letra muy grande las etiquetas crecen hasta 1.1x como
                     // máximo, para que "Comunidad" y "Conexiones" quepan enteras.

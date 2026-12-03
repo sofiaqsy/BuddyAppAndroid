@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Buddy icon comunidadActivo (fill), converted from iOS Assets.xcassets/BuddyIcons/bi.comunidadActivo.fill.imageset. Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M 6 8 a 3 3 0 1 0 6 0 a 3 3 0 1 0 -6 0 z"
+        android:fillColor="#FF000000" />
+    <path
+        android:pathData="M 3.5 19 a 5.5 5.5 0 0 1 11 0 z"
+        android:fillColor="#FF000000" />
+</vector>

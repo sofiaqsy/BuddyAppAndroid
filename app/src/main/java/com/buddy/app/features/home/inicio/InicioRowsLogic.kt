@@ -78,20 +78,8 @@ object InicioRowsLogic {
     }
 
     /** Clave del ícono de categoría (iOS CategoryIcon; el orden importa). */
-    fun iconKey(category: String): String {
-        val n = fold(category)
-        val rules = listOf(
-            listOf("finca") to "tree", listOf("tostad") to "flame", listOf("cafe") to "cup",
-            listOf("restaur", "comida") to "fork", listOf("hosped", "aloja", "hotel", "hostal") to "bed",
-            listOf("tienda", "producto") to "bag", listOf("transport", "taxi", "alquiler", "vehicul") to "car",
-            listOf("actividad", "guia", "tour", "aventura") to "hiking",
-            listOf("natur", "lago", "laguna", "catarat", "mirador", "sendero") to "leaf",
-            listOf("recreat", "jardin", "parque") to "sun", listOf("industria", "maquin") to "gear",
-            listOf("evento", "festiv") to "calendar",
-            listOf("cultur", "artes", "plaza", "comunidad", "museo") to "museum",
-        )
-        return rules.firstOrNull { (keys, _) -> keys.any { it in n } }?.second ?: "more"
-    }
+    /** Clave del ícono de categoría: la regla vive en el sistema de diseño (CategoryIcons). */
+    fun iconKey(category: String): String = com.buddy.app.core.designsystem.CategoryIcons.key(category)
 
     fun productLine(name: String, price: Double?): String =
         "Tiene: " + name + (price?.let { String.format(Locale.US, " · S/ %.2f", it) } ?: "")

@@ -25,10 +25,17 @@ enum class AppTab(
     @StringRes val label: Int,
     val icon: ImageVector,
     val activeIcon: ImageVector,
+    /** Íconos propios de Buddy de la barra (iOS tabIcon): contorno inactivo, relleno activo. */
+    val buddyIcon: com.buddy.app.core.designsystem.BuddyIconName,
+    val buddyIconActive: com.buddy.app.core.designsystem.BuddyIconName,
 ) {
-    Inicio("inicio", R.string.tab_inicio, Icons.Outlined.Home, Icons.Filled.Home),
+    Inicio("inicio", R.string.tab_inicio, Icons.Outlined.Home, Icons.Filled.Home,
+           com.buddy.app.core.designsystem.BuddyIconName.Explorar, com.buddy.app.core.designsystem.BuddyIconName.ExplorarActivo),
     // "Comunidad" (antes Trips), ícono de globo como iOS globe.americas.
-    Trips("trips", R.string.tab_trips, Icons.Outlined.Public, Icons.Filled.Public),
-    Conexiones("conexiones", R.string.tab_conexiones, Icons.Outlined.People, Icons.Filled.People),
-    Yo("yo", R.string.tab_yo, Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle),
+    Trips("trips", R.string.tab_trips, Icons.Outlined.Public, Icons.Filled.Public,
+          com.buddy.app.core.designsystem.BuddyIconName.Comunidad, com.buddy.app.core.designsystem.BuddyIconName.ComunidadActivo),
+    Conexiones("conexiones", R.string.tab_conexiones, Icons.Outlined.People, Icons.Filled.People,
+               com.buddy.app.core.designsystem.BuddyIconName.Conexiones, com.buddy.app.core.designsystem.BuddyIconName.ConexionesActivo),
+    Yo("yo", R.string.tab_yo, Icons.Outlined.AccountCircle, Icons.Filled.AccountCircle,
+       com.buddy.app.core.designsystem.BuddyIconName.Yo, com.buddy.app.core.designsystem.BuddyIconName.YoActivo),
 }

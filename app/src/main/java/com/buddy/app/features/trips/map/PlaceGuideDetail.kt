@@ -131,7 +131,7 @@ fun PlaceGuideDetail(
                      overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, lineHeight = 26.sp)
                 spot.categoryName?.let { cat ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(categoryIcon(cat), null, Modifier.size(14.dp), tint = BuddyColor.InkMuted)
+                        com.buddy.app.core.designsystem.components.CategoryGlyph(cat, size = 14.dp, color = BuddyColor.InkMuted)
                         Text(cat, style = BuddyType.Footnote, color = BuddyColor.InkMuted, maxLines = 1)
                     }
                 }

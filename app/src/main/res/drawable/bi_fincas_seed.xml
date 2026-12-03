@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Buddy icon fincas (seed), converted from iOS Assets.xcassets/BuddyIcons/bi.fincas.seed.imageset. Do not edit by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M 14.5 15.5 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 z"
+        android:fillColor="#FF000000" />
+</vector>

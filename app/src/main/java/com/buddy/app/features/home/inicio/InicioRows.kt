@@ -482,26 +482,21 @@ fun PlaceCard(card: ApiPlaceCard, large: Boolean, showsCategory: Boolean = true,
                 InicioRowsLogic.distanceText(r[0].toInt())
             } else null
             if ((large || showsDistance) && d != null) {
-                Row(Modifier.padding(10.dp).background(BuddyColor.Surface, CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    LocationPin(Modifier.width(11.dp).height(14.dp))
-                    Text(d, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Ink)
-                }
+                // Etiqueta del rediseño (iOS DistanceTag, Keyla, 1 Dic 2026).
+                com.buddy.app.core.designsystem.components.DistanceTag(d, Modifier.padding(10.dp))
             }
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.name, style = BuddyType.Headline, color = BuddyColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val cat = card.category
             if (showsCategory && !cat.isNullOrEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(categoryIcon(cat), null, tint = BuddyColor.Brand, modifier = Modifier.size(14.dp))
-                    Text(cat, style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                // Ícono de Buddy en gris, como iOS (CategoryGlyph 16, inkMuted).
+                com.buddy.app.core.designsystem.components.CategoryTag(cat)
             }
             if (!city.isNullOrEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // El pin de ubicación de siempre (Keyla, 26 Nov 2026).
-                    LocationPin(Modifier.size(14.dp))
+                    // El pin de ubicación de siempre (Keyla, 26 Nov 2026): 12 de alto en 16 de ancho, como iOS.
+                    Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) { com.buddy.app.core.designsystem.components.LocationPin(height = 12.dp) }
                     Text(city, style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -534,46 +529,14 @@ private fun CategoryListScreen(name: String, cards: List<ApiPlaceCard>, onBack: 
 
 @Composable
 private fun CategoryBadge(category: String, diameter: Dp) {
-    Box(Modifier.size(diameter).background(BuddyColor.PaleSage, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(categoryIcon(category), null, tint = BuddyColor.Brand, modifier = Modifier.size(diameter * 0.5f))
+    // Íconos propios de Buddy sobre salvia 50 (iOS CategoryIconBadge, 1 Dic 2026).
+    Box(Modifier.size(diameter).background(BuddyColor.Salvia50, CircleShape), contentAlignment = Alignment.Center) {
+        com.buddy.app.core.designsystem.components.CategoryGlyph(category, size = diameter * 0.55f)
     }
 }
 
-/** Un solo pin en toda la app (gota con hueco), dibujado como en iOS. */
-@Composable
-internal fun LocationPin(modifier: Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height; val r = w / 2
-        val cy = r
-        val p = Path().apply {
-            fillType = PathFillType.EvenOdd
-            moveTo(w / 2, h)
-            cubicTo(w / 2 - w * 0.18f, h - h * 0.2f, 0f, cy + r * 0.75f, 0f, cy)
-            arcTo(Rect(Offset(w / 2, cy), r), 180f, 180f, false)
-            cubicTo(w, cy + r * 0.75f, w / 2 + w * 0.18f, h - h * 0.2f, w / 2, h)
-            close()
-            addOval(Rect(Offset(w / 2, cy), r * 0.42f))
-        }
-        drawPath(p, BuddyColor.Brand)
-    }
-}
-
-fun categoryIcon(category: String): ImageVector = when (InicioRowsLogic.iconKey(category)) {
-    "tree" -> Icons.Outlined.Park
-    "flame" -> Icons.Outlined.LocalFireDepartment
-    "cup" -> Icons.Outlined.Coffee
-    "fork" -> Icons.Outlined.Restaurant
-    "bed" -> Icons.Outlined.Bed
-    "bag" -> Icons.Outlined.ShoppingBag
-    "car" -> Icons.Outlined.DirectionsCar
-    "hiking" -> Icons.Outlined.Hiking
-    "leaf" -> Icons.Outlined.Eco
-    "sun" -> Icons.Outlined.WbSunny
-    "gear" -> Icons.Outlined.Settings
-    "calendar" -> Icons.Outlined.CalendarMonth
-    "museum" -> Icons.Outlined.Museum
-    else -> Icons.Outlined.MoreHoriz
-}
+/** Ícono Material de respaldo de una categoría (la regla está en CategoryIcons). */
+fun categoryIcon(category: String): ImageVector = com.buddy.app.core.designsystem.CategoryIcons.material(category)
 
 /** Botón que se achica un poco al tocarlo (iOS .pressable). */
 @Composable
