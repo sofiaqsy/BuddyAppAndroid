@@ -108,6 +108,9 @@ class HomeViewModel @Inject constructor(
         val stableLat: Double? = null,
         /** El viajero está en Villa Rica: "Cerca de ti". Si no, "En el centro de Villa Rica". */
         val userInVillaRica: Boolean = false,
+        /** Ubicación REAL del teléfono (sin pasar al centro): solo para el chip de km (Keyla, 29 Nov 2026). */
+        val realLat: Double? = null,
+        val realLng: Double? = null,
         val stableLng: Double? = null,
         /** Lugar más cercano con margen: solo esa card puede decir "Estás aquí". */
         val nearestSpotId: String? = null,
@@ -186,7 +189,7 @@ class HomeViewModel @Inject constructor(
                 val esPrimerFix = !hasStable
                 hasStable = true
                 val enVR = com.buddy.app.features.home.inicio.InicioRowsLogic.isInVillaRica(realFix.lat, realFix.lng)
-                _state.update { it.copy(stableLat = fix.lat, stableLng = fix.lng, userLat = fix.lat, userLng = fix.lng, userInVillaRica = enVR) }
+                _state.update { it.copy(stableLat = fix.lat, stableLng = fix.lng, userLat = fix.lat, userLng = fix.lng, userInVillaRica = enVR, realLat = realFix.lat, realLng = realFix.lng) }
                 spotsRepo.reorder(fix.lat, fix.lng)
 
                 // Primer fix del GPS → dispara /home/bootstrap (espejo de

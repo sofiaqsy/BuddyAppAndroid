@@ -441,6 +441,9 @@ private fun EmptyState() {
     }
 }
 
+/** Ubicación real del teléfono; null = sin ubicación → sin chip de km (Keyla, 29 Nov 2026). */
+val LocalRealFix = androidx.compose.runtime.staticCompositionLocalOf<Pair<Double, Double>?> { null }
+
 // ── Tarjeta ─────────────────────────────────────────────────────────────────
 
 /** Foto primero; nombre en tinta; categoría con ícono; distancia solo en
@@ -471,7 +474,13 @@ fun PlaceCard(card: ApiPlaceCard, large: Boolean, showsCategory: Boolean = true,
         Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(BuddyColor.GroupedBg)) {
             AsyncImage(model = card.coverUrl, contentDescription = null, contentScale = ContentScale.Crop,
                        modifier = Modifier.fillMaxSize())
-            val d = InicioRowsLogic.distanceText(card.distanceMeters)
+            // Solo con la ubicación real; nunca medida desde el centro (Keyla, 29 Nov 2026).
+            val fix = LocalRealFix.current
+            val d = if (fix != null && card.lat != null && card.lng != null) {
+                val r = FloatArray(1)
+                android.location.Location.distanceBetween(fix.first, fix.second, card.lat, card.lng, r)
+                InicioRowsLogic.distanceText(r[0].toInt())
+            } else null
             if ((large || showsDistance) && d != null) {
                 Row(Modifier.padding(10.dp).background(BuddyColor.Surface, CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

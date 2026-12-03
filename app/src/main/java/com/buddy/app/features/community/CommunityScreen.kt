@@ -97,7 +97,6 @@ fun CommunityScreen(
             item(key = "title") {
                 Column(Modifier.padding(horizontal = Edge), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Comunidad", style = BuddyType.DisplayXL, color = BuddyColor.Brand, modifier = Modifier.semantics { heading() })
-                    Text("Trips de viajeros cerca de ti", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -106,10 +105,7 @@ fun CommunityScreen(
                 state.failed -> item(key = "failed") { Failed { viewModel.load() } }
                 stories.isEmpty() -> item(key = "empty") { Empty() }
                 else -> {
-                    val travelers = CommunityLogic.travelers(stories)
-                    if (travelers.size > 1) item(key = "travelers") {
-                        TravelersRow(travelers, onOpenProfile); Spacer(Modifier.height(36.dp))
-                    }
+                    // Sin la fila "Viajeros" (Keyla, 29 Nov 2026): no hacía falta. TravelersRow queda sin usar.
                     item(key = "recent") {
                         // Ordenada por fecha (Keyla, 29 Nov 2026): antes mostraba todo en el orden del servidor.
                         val recent = CommunityLogic.recent(stories)

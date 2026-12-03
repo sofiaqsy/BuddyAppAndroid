@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +49,24 @@ fun BuddyRoot() {
     ReauthPrompt()
 
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.Inicio) }
+    // Pestañas en fila como Facebook, igual que iOS (Keyla, 29 Nov 2026): tocar una
+    // pestaña desliza toda la pantalla; también se pasa a la vecina con el dedo.
+    // `selectedTab` cambia cuando la página se detuvo (no frena el primer cuadro).
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(initialPage = selectedTab.ordinal) { AppTab.entries.size }
+    val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun goTo(tab: AppTab) {
+        pagerScope.launch {
+            pagerState.animateScrollToPage(tab.ordinal,
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = 1f, stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow))
+        }
+    }
+    LaunchedEffect(pagerState) {
+        androidx.compose.runtime.snapshotFlow { pagerState.settledPage }.collect { selectedTab = AppTab.entries[it] }
+    }
+    LaunchedEffect(selectedTab) {
+        if (pagerState.settledPage != selectedTab.ordinal && !pagerState.isScrollInProgress) goTo(selectedTab)
+    }
     // Conserva el estado de cada tab mientras no está en pantalla.
     val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Tap en notificación push (ej. "buddy_approved") — ver PendingTabNavigation.
@@ -217,8 +239,9 @@ fun BuddyRoot() {
             if (!imeOpen) BuddyTabBar(
                 yoLabel = if (activeBusiness != null) "Negocio" else null,
                 selected = selectedTab,
+                position = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                 unreadChats = conexionesState.totalUnread + bizPending,
-                onSelect = { selectedTab = it },
+                onSelect = { goTo(it) },
                 onReselect = { tab ->
                     if (tab == AppTab.Trips) tripsScrollToTop++
                     if (tab == AppTab.Inicio) inicioReselect++
@@ -235,12 +258,24 @@ fun BuddyRoot() {
         // pero no se coloca: no se dibuja ni recibe toques, y al volver está tal
         // como lo dejaste. Se compone la primera vez que se visita, no al
         // arrancar, para no cargar cuatro pantallas de golpe.
+        // Cada pestaña se arma al verse o al quedar al lado de la visible, y todas a los
+        // 1,5 s; después siguen vivas (scroll y datos se conservan).
         var visitedTabs by androidx.compose.runtime.remember { mutableStateOf(setOf(selectedTab)) }
-        if (selectedTab !in visitedTabs) visitedTabs = visitedTabs + selectedTab
-        Box(Modifier.fillMaxSize()) {
-        AppTab.entries.filter { it in visitedTabs }.forEach { tab ->
-        androidx.compose.runtime.key(tab) {
-        Box(Modifier.fillMaxSize().soloSiVisible(tab == selectedTab)) {
+        val near = pagerState.targetPage
+        val neighbours = AppTab.entries.filter { kotlin.math.abs(it.ordinal - near) <= 1 }.toSet()
+        if (!visitedTabs.containsAll(neighbours)) visitedTabs = visitedTabs + neighbours
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(1500); visitedTabs = AppTab.entries.toSet() }
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = AppTab.entries.size - 1,
+            key = { it },
+            modifier = Modifier.fillMaxSize(),
+        ) { index ->
+        val tab = AppTab.entries[index]
+        if (tab !in visitedTabs) { Box(Modifier.fillMaxSize().background(BuddyColor.Canvas)); return@HorizontalPager }
+        // Lo que sobra del deslizamiento de un carrusel no pasa al paginador: mover un
+        // carrusel nunca cambia de pestaña.
+        Box(Modifier.fillMaxSize().nestedScroll(SwallowHorizontal)) {
         when (tab) {
             // Inicio dibuja la portada detrás de la hora (igual que iOS): solo
             // recibe el margen de la barra de tabs, no el de arriba.
@@ -366,8 +401,6 @@ fun BuddyRoot() {
                     bookJourney = Triple(journey, page, isStandaloneShare)
                 },
             )
-        }
-        }
         }
         }
         }
@@ -514,6 +547,45 @@ private fun ReauthPrompt(
 
 /** Mide el contenido pero solo lo coloca si está visible. Un nodo sin colocar
  *  no se dibuja ni recibe toques, pero sigue compuesto: conserva su estado. */
+/** Se queda con el sobrante horizontal de los hijos (carruseles) para que no mueva la página. */
+private val SwallowHorizontal = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) =
+        androidx.compose.ui.geometry.Offset(available.x, 0f)
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+        androidx.compose.ui.unit.Velocity(available.x, 0f)
+}
+
+/**
+ * Entrada de la pestaña como iOS (Keyla, 29 Nov 2026): al llegar, el contenido aparece
+ * con un fundido de 220 ms y sube 6 dp. Solo cambia la capa (graphicsLayer): nada se
+ * recompone ni se recarga. Con las animaciones del sistema apagadas: solo el fundido, más corto.
+ */
+@Composable
+private fun Modifier.tabEntrance(visible: Boolean): Modifier {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val reduceMotion = remember {
+        android.provider.Settings.Global.getFloat(ctx.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val progress = remember { androidx.compose.animation.core.Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        if (first) { first = false; return@LaunchedEffect }
+        if (!visible) return@LaunchedEffect
+        progress.snapTo(0f)
+        progress.animateTo(1f, androidx.compose.animation.core.tween(
+            if (reduceMotion) 140 else 220,
+            easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)))
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return this.then(Modifier.graphicsLayer {
+        val p = progress.value
+        alpha = 0.15f + 0.85f * p
+        translationY = if (reduceMotion) 0f else with(density) { 6.dp.toPx() } * (1f - p)
+    })
+}
+
 private fun Modifier.soloSiVisible(visible: Boolean): Modifier =
     this.then(
         Modifier.layout { measurable, constraints ->

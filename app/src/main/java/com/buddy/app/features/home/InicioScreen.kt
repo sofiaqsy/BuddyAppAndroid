@@ -159,6 +159,8 @@ fun InicioScreen(
     // (HomeRowsView). El composer anterior (CategoryPicker, buddy CTA) sigue en
     // este archivo pero ya no se muestra, igual que en iOS (showsBuddyTools = false).
     @Suppress("UNUSED_VARIABLE") val unusedLoading = isFindingBuddy
+    androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides
+        (state.realLat?.let { la -> state.realLng?.let { lo -> la to lo } })) {
     com.buddy.app.features.home.inicio.InicioRows(
         cards = state.exploreCards,
         placeName = state.destinationName,
@@ -184,6 +186,7 @@ fun InicioScreen(
             }
         } else null,
     )
+    }
 
     MatchingSheet(searchState, matchingViewModel, onOpenChat, onOpenConexiones)
 }

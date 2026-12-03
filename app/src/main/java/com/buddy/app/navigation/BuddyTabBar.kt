@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
@@ -34,6 +37,8 @@ import com.buddy.app.core.designsystem.BuddyType
 @Composable
 fun BuddyTabBar(
     selected: AppTab,
+    /** Posición de la página (0..3 con decimales mientras se mueve): el fondo verde la sigue. */
+    position: () -> Float = { selected.ordinal.toFloat() },
     /** "Negocio" cuando hay una cuenta de negocio activa. */
     yoLabel: String? = null,
     unreadChats: Int,
@@ -42,15 +47,27 @@ fun BuddyTabBar(
 ) {
     Column(Modifier.fillMaxWidth().background(BuddyColor.TabBarBg)) {
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(BuddyColor.Hairline))
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 4.dp),
+        ) {
+        // Un solo fondo verde que se desliza al tab elegido, como iOS (Keyla, 29 Nov 2026).
+        val slot = maxWidth / AppTab.entries.size
+        val slotPx = with(androidx.compose.ui.platform.LocalDensity.current) { slot.toPx() }
+        val shownTab by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { kotlin.math.round(position()).toInt() } }
+        Box(
+            // Se lee en la fase de dibujo: seguir a la página no recompone la barra en cada cuadro.
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((position() * slotPx).toInt() + 4.dp.roundToPx(), 0) }
+                .width(slot - 8.dp).height(50.dp)
+                .background(BuddyColor.SageTint, androidx.compose.foundation.shape.CircleShape),
+        )
         Row(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(top = 6.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().height(50.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AppTab.entries.forEach { tab ->
-                val active = tab == selected
+                val active = tab.ordinal == shownTab
                 val badge = if (tab == AppTab.Conexiones) unreadChats else 0
                 // Cada tab ocupa un cuarto del ancho: con letra grande (130 %) y
                 // zoom de pantalla, el padding fijo dejaba "Yo" fuera (Keyla, 24 Nov 2026).
@@ -61,7 +78,10 @@ fun BuddyTabBar(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = false, color = BuddyColor.Brand),
-                        ) { if (active) onReselect(tab) else onSelect(tab) }
+                        ) {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            if (active) onReselect(tab) else onSelect(tab)
+                        }
                         .padding(horizontal = 2.dp, vertical = 4.dp),
                 ) {
                     BadgedBox(badge = {
@@ -70,7 +90,7 @@ fun BuddyTabBar(
                         Icon(
                             imageVector = if (active) tab.activeIcon else tab.icon,
                             contentDescription = stringResource(tab.label),
-                            tint = if (active) BuddyColor.Brand else BuddyColor.TabBarInactive,
+                            tint = androidx.compose.animation.animateColorAsState(if (active) BuddyColor.Brand else BuddyColor.TabBarInactive, label = "tabTint").value,
                         )
                     }
                     // Con letra muy grande las etiquetas crecen hasta 1.1x como
@@ -83,7 +103,7 @@ fun BuddyTabBar(
                     Text(
                         text = if (tab == AppTab.Yo && yoLabel != null) yoLabel else stringResource(tab.label),
                         style = BuddyType.Caption1,
-                        color = if (active) BuddyColor.Brand else BuddyColor.TabBarInactive,
+                        color = androidx.compose.animation.animateColorAsState(if (active) BuddyColor.Brand else BuddyColor.TabBarInactive, label = "tabText").value,
                         maxLines = 1,
                         softWrap = false,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -92,5 +112,6 @@ fun BuddyTabBar(
                 }
             }
         }
+    }
     }
 }
