@@ -1,6 +1,12 @@
 package com.buddy.app
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -22,17 +28,45 @@ class CommunityJourneysTest {
         )
     @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
+    /** La pestaña (con acción de tocar): el pager ya puede tener dibujado el título «Comunidad». */
     private fun tapTab(label: String) {
-        rule.waitUntil(25_000) { rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithText(label).onFirst().performClick()
+        val tab = hasText(label) and hasClickAction()
+        rule.waitUntil(25_000) { rule.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(tab).onFirst().performClick()
     }
 
-    @Test fun comunidad_showsTitleAndTrips() {
+    /** Rediseño (iOS, 1 Dic 2026) y estándar de publicaciones: tocar una foto abre la
+     *  Publicación con volver y «Comentarios»; volver regresa a Comunidad. Solo lectura. */
+    @Test fun comunidad_redesign_opensPublication() {
         tapTab("Comunidad")
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("Trips de viajeros cerca de ti").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("COMPARTE Y DESCUBRE").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(25_000) { rule.onAllNodesWithTag("storyCard").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("LO ÚLTIMO").onFirst().assertExists()
         rule.onAllNodesWithText("Recientes").onFirst().assertExists()
+        rule.onAllNodesWithText("Todo").onFirst().assertExists()
         assertTrue(rule.onAllNodesWithText("Trips", substring = false).fetchSemanticsNodes().isEmpty())
+
+        // La tarjeta de Recientes (Inicio también tiene «Publicación de…» en otra página del pager).
+        rule.onAllNodesWithTag("storyCard").onFirst().performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("publicationScreen").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Comentarios", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithContentDescription("Ver foto en pantalla completa").onFirst().assertExists()
+        rule.onAllNodesWithContentDescription("Compartir").onFirst().assertExists()
+        rule.onAllNodesWithContentDescription("Volver a Comunidad").onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("publicationScreen").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** «Ver todos» de una ciudad abre su página; cada foto abre la misma Publicación. */
+    @Test fun comunidad_cityPage_opensPublication() {
+        tapTab("Comunidad")
+        val seeAll = hasContentDescription("Ver todos en", substring = true) and hasAnyAncestor(hasTestTag("communityList"))
+        rule.waitUntil(25_000) { rule.onAllNodes(seeAll).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(seeAll).onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("communityCity").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("Fotos compartidas").onFirst().assertExists()
+        rule.onAllNodesWithTag("compactTripCard").onFirst().assertExists()
+        rule.onAllNodesWithContentDescription("Volver a Comunidad").onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("communityCity").fetchSemanticsNodes().isEmpty() }
     }
 
     /** Sin sesión, Yo pide iniciar sesión ("Mis trips" aparece ya con sesión:

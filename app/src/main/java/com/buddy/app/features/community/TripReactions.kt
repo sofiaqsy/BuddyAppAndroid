@@ -116,7 +116,7 @@ object TripReactionStore {
 
 /** Corazón con número ("Guardar" se quitó el 29 Nov 2026 a pedido de Keyla). `onDark` para el visor (fondo negro). */
 @Composable
-fun TripReactionButtons(j: ApiJourney, onDark: Boolean = false) {
+fun TripReactionButtons(j: ApiJourney, onDark: Boolean = false, alwaysShowCount: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val s = TripReactionStore.state(j)
@@ -136,13 +136,14 @@ fun TripReactionButtons(j: ApiJourney, onDark: Boolean = false) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (onDark) 14.dp else 0.dp)) {
         Row(
-            Modifier.defaultMinSize(minWidth = 36.dp, minHeight = 48.dp).clickable { act("like") }
+            Modifier.defaultMinSize(minWidth = 36.dp, minHeight = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { act("like") }
                 .semantics { contentDescription = (if (s.liked) "Quitar me gusta" else "Me gusta") + ", ${s.count} me gusta" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(if (s.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, null,
                 tint = if (s.liked) Color(0xFFFF3040) else tint, /* rojo (Keyla, 29 Nov 2026) */ modifier = Modifier.size(if (onDark) 26.dp else 20.dp))
-            if (s.count > 0) Text("${s.count}", style = if (onDark) BuddyType.Subhead else BuddyType.FootnoteBold, color = tint)
+            // El número aunque sea 0 en Recientes y en la publicación (como el diseño).
+            if (s.count > 0 || alwaysShowCount) Text("${s.count}", style = if (onDark) BuddyType.Subhead else BuddyType.FootnoteBold, color = tint)
         }
     }
     if (askSignIn) {

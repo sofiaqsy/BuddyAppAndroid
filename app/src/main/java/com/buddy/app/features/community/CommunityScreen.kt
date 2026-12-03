@@ -1,6 +1,23 @@
 package com.buddy.app.features.community
 
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import com.buddy.app.core.designsystem.BuddyIconName
+import com.buddy.app.core.designsystem.Spacing
+import com.buddy.app.core.designsystem.components.BuddyIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,16 +83,20 @@ private val Edge = 20.dp
 private val CardShape = RoundedCornerShape(16.dp)
 
 /**
- * Pestaña Comunidad, espejo de CommunityView (iOS, Keyla 19 Nov 2026): lo que
- * viven otros viajeros, en filas como Inicio. Los trips propios viven en Yo ->
- * "Mis trips".
+ * Pestaña Comunidad, espejo de CommunityView + StoriesRowsView (iOS, rediseño del
+ * 1 Dic 2026): «COMPARTE Y DESCUBRE · Comunidad» con buscar y «+», chips (Todo,
+ * destinos, Personas que sigo), «LO ÚLTIMO · Recientes» y una fila «FOTOS DE» por
+ * destino. Con búsqueda o filtro, una cuadrícula. Tocar una foto abre la
+ * Publicación (estándar de publicaciones, Keyla 1 Dic 2026).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommunityScreen(
     modifier: Modifier = Modifier,
     onOpenProfile: (travelerId: String, name: String?, avatarUrl: String?) -> Unit = { _, _, _ -> },
-    onOpenDestination: (destinationId: String, name: String) -> Unit = { _, _ -> },
+    @Suppress("UNUSED_PARAMETER") onOpenDestination: (destinationId: String, name: String) -> Unit = { _, _ -> },
+    /** «+»: el mismo flujo que Yo «Nuevo trip». */
+    onNewTrip: () -> Unit = {},
     scrollToTopToken: Int = 0,
     viewModel: TravelerStoriesViewModel = hiltViewModel(),
 ) {
@@ -83,62 +104,151 @@ fun CommunityScreen(
     LaunchedEffect(Unit) { if (state.stories.isEmpty()) viewModel.load() }
     val listState = rememberLazyListState()
     LaunchedEffect(scrollToTopToken) { if (scrollToTopToken > 0) listState.animateScrollToItem(0) }
-    var viewer by remember { mutableStateOf<Triple<String, List<ApiJourney>, ApiJourney>?>(null) }
+    val ctx = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val session by rememberMySession()
+    val verified = session?.isVerified == true
+    LaunchedEffect(verified) { FollowStore.load(ctx) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by remember { mutableStateOf<CommunityFilter>(CommunityFilter.All) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(searching) { if (searching) runCatching { focus.requestFocus() } }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val stories = state.stories
+    val half = (LocalConfiguration.current.screenWidthDp.dp - Spacing.edge * 2 - 12.dp) / 2
+    fun pick(f: CommunityFilter) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        filter = if (filter == f && f != CommunityFilter.All) CommunityFilter.All else f
+    }
 
     PullToRefreshBox(
         isRefreshing = state.isLoading && stories.isNotEmpty(),
         onRefresh = { viewModel.load() },
         modifier = modifier.fillMaxSize().background(BuddyColor.Canvas),
     ) {
-        LazyColumn(state = listState, contentPadding = PaddingValues(top = topInset + 16.dp, bottom = 32.dp),
+        LazyColumn(state = listState, contentPadding = PaddingValues(top = topInset + 12.dp, bottom = 32.dp),
                    modifier = Modifier.fillMaxSize().testTag("communityList")) {
             item(key = "title") {
-                Column(Modifier.padding(horizontal = Edge), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Comunidad", style = BuddyType.DisplayXL, color = BuddyColor.Brand, modifier = Modifier.semantics { heading() })
+                Row(Modifier.padding(horizontal = Edge).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Eyebrow("COMPARTE Y DESCUBRE")
+                        Text("Comunidad", fontSize = 32.sp, fontWeight = Heavy, color = BuddyColor.Verde900,
+                             modifier = Modifier.semantics { heading() })
+                    }
+                    HeaderCircle(if (searching) "Cerrar búsqueda" else "Buscar en la comunidad", BuddyColor.Surface, {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        searching = !searching
+                        if (!searching) query = ""
+                    }) {
+                        BuddyIcon(if (searching) BuddyIconName.Cerrar else BuddyIconName.Buscar, size = 20.dp, duotone = false)
+                    }
+                    // Mismo flujo de 3 pasos que Yo «Nuevo trip» (Keyla, 1 Dic 2026).
+                    HeaderCircle("Compartir una publicación", BuddyColor.Verde900, {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onNewTrip()
+                    }) {
+                        Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
                 }
-                Spacer(Modifier.height(24.dp))
+            }
+            if (searching) item(key = "search") {
+                Row(Modifier.padding(start = Edge, end = Edge, top = 14.dp).fillMaxWidth().height(46.dp)
+                        .background(BuddyColor.Surface, CircleShape).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BuddyIcon(BuddyIconName.Buscar, size = 18.dp, color = BuddyColor.InkMuted, duotone = false)
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("Viajero, lugar o destino", fontSize = 15.sp, color = BuddyColor.InkFaint)
+                        BasicTextField(query, { query = it }, singleLine = true,
+                            textStyle = TextStyle(fontSize = 15.sp, color = BuddyColor.Ink),
+                            cursorBrush = SolidColor(BuddyColor.Verde900),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("communitySearch"))
+                    }
+                }
             }
             when {
-                state.isLoading && stories.isEmpty() -> item(key = "skeleton") { Skeleton() }
+                state.isLoading && stories.isEmpty() -> item(key = "skeleton") { Spacer(Modifier.height(24.dp)); Skeleton() }
                 state.failed -> item(key = "failed") { Failed { viewModel.load() } }
                 stories.isEmpty() -> item(key = "empty") { Empty() }
                 else -> {
-                    // Sin la fila "Viajeros" (Keyla, 29 Nov 2026): no hacía falta. TravelersRow queda sin usar.
-                    item(key = "recent") {
-                        // Ordenada por fecha (Keyla, 29 Nov 2026): antes mostraba todo en el orden del servidor.
-                        val recent = CommunityLogic.recent(stories)
-                        StoryRow("Recientes", "Lo último que compartieron", recent, true, null, { viewer = Triple("Recientes", recent, it) }, onOpenProfile)
-                        Spacer(Modifier.height(36.dp))
-                    }
-                    CommunityLogic.bigGroups(stories).forEach { (name, items) ->
-                        item(key = "dest-$name") {
-                            val id = CommunityLogic.destId(items)
-                            StoryRow(name, if (items.size == 1) "1 trip" else "${items.size} trips", items, false,
-                                     id?.let { { onOpenDestination(it, name) } }, { viewer = Triple(name, items, it) }, onOpenProfile)
-                            Spacer(Modifier.height(36.dp))
+                    item(key = "chips") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 18.dp)) {
+                            item { CommunityChip("Todo", filter == CommunityFilter.All) { pick(CommunityFilter.All) } }
+                            items(CommunityLogic.destinationNames(stories)) { d ->
+                                CommunityChip(d, filter == CommunityFilter.Destination(d)) { pick(CommunityFilter.Destination(d)) }
+                            }
+                            if (verified) item {
+                                CommunityChip("Personas que sigo", filter == CommunityFilter.Following) { pick(CommunityFilter.Following) }
+                            }
                         }
                     }
-                    val singles = CommunityLogic.singles(stories)
-                    if (singles.isNotEmpty()) item(key = "more") {
-                        StoryRow("Más trips", "Otros destinos de viajeros", singles, true, null, { viewer = Triple("Más trips", singles, it) }, onOpenProfile)
+                    if (query.isNotBlank() || filter != CommunityFilter.All) {
+                        // Con filtro o búsqueda: todas las publicaciones que coinciden, en cuadrícula.
+                        val list = CommunityLogic.visible(stories, filter, query) { FollowStore.isFollowing(it) }
+                        item(key = "count") {
+                            Column(Modifier.padding(start = Edge, end = Edge, top = 20.dp, bottom = 12.dp),
+                                   verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(CommunityLogic.publicationsText(list.size), fontSize = 13.sp, color = BuddyColor.InkMuted)
+                                if (list.isEmpty()) Text(
+                                    if (filter == CommunityFilter.Following)
+                                        "Aún no sigues a nadie, o quienes sigues no han publicado. Toca un nombre y luego «Seguir»."
+                                    else "No encontramos publicaciones con esa búsqueda.",
+                                    fontSize = 15.sp, color = BuddyColor.InkMuted)
+                            }
+                        }
+                        items(list.chunked(2), key = { "grid-" + it.first().id }) { pair ->
+                            Row(Modifier.padding(horizontal = Edge, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                pair.forEach { j ->
+                                    CompactTripCard(j, width = half, height = 220.dp, onOpen = { CommunityNav.openPost(j) }, onOpenProfile = onOpenProfile)
+                                }
+                            }
+                        }
+                    } else {
+                        item(key = "recent") {
+                            // Ordenada por fecha (Keyla, 29 Nov 2026).
+                            val recent = CommunityLogic.recent(stories)
+                            Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                CommunitySectionHeader("LO ÚLTIMO", "Recientes", "Lo último que compartieron")
+                                LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(recent, key = { it.id }) { j ->
+                                        RecentTripCard(j, onOpen = { CommunityNav.openPost(j) },
+                                            onOpenComments = { CommunityNav.openPost(j, comments = true) }, onOpenProfile = onOpenProfile)
+                                    }
+                                }
+                            }
+                        }
+                        CommunityLogic.bigGroups(stories).forEach { (name, items) ->
+                            item(key = "dest-$name") {
+                                Box(Modifier.padding(top = 34.dp)) { CityRow(name, items, onOpenProfile = onOpenProfile) }
+                            }
+                        }
+                        val singles = CommunityLogic.singles(stories)
+                        if (singles.isNotEmpty()) item(key = "more") {
+                            Box(Modifier.padding(top = 34.dp)) {
+                                CityRow("Más publicaciones", singles, eyebrow = "OTROS DESTINOS", linkable = false, onOpenProfile = onOpenProfile)
+                            }
+                        }
                     }
                 }
             }
         }
+        // La hora y la batería sobre el fondo de la app, no sobre el texto (iOS statusBarScrim).
+        Box(Modifier.fillMaxWidth().height(topInset).background(BuddyColor.Canvas))
     }
+}
 
-    viewer?.let { (row, list, j) ->
-        // La fila entera: deslizar sigue con la siguiente publicación.
-        com.buddy.app.features.profile.StoryViewerDialog(
-            journey = j,
-            thumbsProvider = { x -> x.pageThumbs?.takeIf { it.isNotEmpty() } ?: listOfNotNull(x.coverUrl) },
-            onDismiss = { viewer = null },
-            journeys = list,
-            // La tarjeta de ESTA fila (la misma publicación puede estar en dos).
-            sourceKeyPrefix = "$row|",
-        )
+/** Botón redondo de 44 del encabezado (buscar, «+»), en un área táctil de 48. */
+@Composable
+private fun HeaderCircle(label: String, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp)
+            .shadow(if (background == BuddyColor.Surface) 2.dp else 0.dp, CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .background(background, CircleShape), contentAlignment = Alignment.Center) { content() }
     }
 }
 
@@ -276,7 +386,7 @@ private fun Skeleton() {
 private fun Failed(onRetry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("No pudimos cargar los trips", style = BuddyType.Callout, color = BuddyColor.InkMuted)
+        Text("No pudimos cargar las publicaciones", style = BuddyType.Callout, color = BuddyColor.InkMuted)
         Text("Reintentar", style = BuddyType.FootnoteBold, color = BuddyColor.Ink,
              modifier = Modifier.clip(CircleShape).background(BuddyColor.Surface).border(1.dp, BuddyColor.Border, CircleShape)
                  .clickable(onClick = onRetry).padding(horizontal = 24.dp, vertical = 10.dp))
@@ -288,7 +398,7 @@ private fun Empty() {
     Column(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally,
            verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Aún nadie ha contado su paso por aquí", style = BuddyType.Callout, color = BuddyColor.Ink)
-        Text("Cuando termines tu trip, el tuyo será el primero.", style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center)
+        Text("Cuando termines tu publicación, la tuya será la primera.", style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center)
     }
 }
 

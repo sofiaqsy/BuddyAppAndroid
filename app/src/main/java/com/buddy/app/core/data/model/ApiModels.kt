@@ -102,6 +102,26 @@ data class ApiJourney(
     /** Me gusta y Guardar de Comunidad (Keyla, 29 Nov 2026). */
     @SerialName("liked_by_me") val likedByMe: Boolean? = null,
     @SerialName("saved_by_me") val savedByMe: Boolean? = null,
+    /** Comentarios visibles (Keyla, 1 Dic 2026): vienen del feed. */
+    @SerialName("comments_count") val commentsCount: Int? = null,
+    @SerialName("user_id") val userId: String? = null,
+    /** Lugar de un trip solo con GPS, sin destino (iOS APIPlaceRef). */
+    val place: ApiJourneyPlaceRef? = null,
+    /** El sitio exacto que se recomendó (iOS APISpotRef). */
+    val spot: ApiJourneySpotRef? = null,
+    @SerialName("spot_id") val spotId: String? = null,
+)
+
+@Serializable
+data class ApiJourneyPlaceRef(val id: String? = null, val name: String? = null)
+
+@Serializable
+data class ApiJourneySpotRef(
+    val id: String? = null,
+    val name: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    @SerialName("cover_url") val coverUrl: String? = null,
 )
 
 // Página del feed "Historias de viajeros"

@@ -3,8 +3,13 @@ package com.buddy.app.features.community
 import com.buddy.app.core.data.model.ApiDestinationRef
 import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiUserRef
+import com.buddy.app.core.data.model.ApiJourneyPlaceRef
+import com.buddy.app.core.data.model.ApiJourneySpotRef
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /** Reglas de StoriesRowsView (iOS) para la pestaña Comunidad. */
 class CommunityLogicTest {
@@ -36,5 +41,81 @@ class CommunityLogicTest {
         assertEquals("Ana Pérez", CommunityLogic.capitalized("ana PÉREZ"))
         assertEquals("Ana", CommunityLogic.firstName("ana pérez"))
         assertEquals("Viajero", CommunityLogic.capitalized(null))
+    }
+
+    // ── Rediseño del 1 Dic 2026 (iOS StoriesRowsView, CommunityRedesign, PublicationText) ──
+
+    @Test fun destName_usesPlaceWhenNoDestination() {
+        val gps = ApiJourney(id = "g", status = "completed", place = ApiJourneyPlaceRef(name = "Oxapampa"), title = "Mi viaje")
+        assertEquals("Oxapampa", CommunityLogic.destName(gps))
+        assertEquals("Otros lugares", CommunityLogic.destName(ApiJourney(id = "x", status = "completed", title = "Mi viaje")))
+    }
+
+    @Test fun destinationChips_skipOtherPlaces() =
+        assertEquals(listOf("Villa Rica", "Lima", "Cusco"), CommunityLogic.destinationNames(stories))
+
+    @Test fun filter_byDestinationAndFollowing() {
+        assertEquals(listOf("1", "3"), CommunityLogic.visible(stories, CommunityFilter.Destination("Villa Rica"), "") { false }.map { it.id })
+        assertEquals(listOf("2"), CommunityLogic.visible(stories, CommunityFilter.Following, "") { it == "u2" }.map { it.id })
+        assertEquals(stories, CommunityLogic.visible(stories, CommunityFilter.All, "  ") { false })
+    }
+
+    @Test fun search_ignoresAccentsAndCase_andLooksInSpots() {
+        val withSpot = stories + ApiJourney(id = "6", status = "completed", spotNames = listOf("Catarata El Encanto"))
+        assertEquals(listOf("1", "2", "3", "4"), CommunityLogic.visible(withSpot, CommunityFilter.All, "PEREZ") { false }.map { it.id })
+        assertEquals(listOf("6"), CommunityLogic.visible(withSpot, CommunityFilter.All, "encanto") { false }.map { it.id })
+        assertEquals(listOf("2"), CommunityLogic.visible(withSpot, CommunityFilter.Destination("Lima"), "lim") { false }.map { it.id })
+    }
+
+    @Test fun cityRowSubtitle_countsPhotosAndSpots() {
+        val a = ApiJourney(id = "a", status = "completed", pageThumbs = listOf("1", "2", "3"), spotId = "s1")
+        val b = ApiJourney(id = "b", status = "completed", spotId = "s1")
+        val c = ApiJourney(id = "c", status = "completed", pageThumbs = emptyList(), spotId = "s2")
+        assertEquals("5 fotos · 2 lugares en Buddy", CommunityLogic.cityRowSubtitle(listOf(a, b, c)))
+        assertEquals("1 foto · 1 lugar en Buddy", CommunityLogic.cityRowSubtitle(listOf(b)))
+        assertEquals("1 foto", CommunityLogic.cityRowSubtitle(listOf(ApiJourney(id = "d", status = "completed"))))
+        assertEquals("1 publicación", CommunityLogic.publicationsText(1))
+        assertEquals("0 publicaciones", CommunityLogic.publicationsText(0))
+    }
+
+    @Test fun taggedPlaces_uniqueIgnoringCase() {
+        val a = ApiJourney(id = "a", status = "completed", spotNames = listOf("Mirador", "Finca Rosal"))
+        val b = ApiJourney(id = "b", status = "completed", spotNames = listOf("mirador"), spot = ApiJourneySpotRef(name = "Moali"))
+        assertEquals(listOf("Mirador", "Finca Rosal", "Moali"), CommunityLogic.taggedPlaces(listOf(a, b)))
+    }
+
+    @Test fun relativeAgo_likeIos() {
+        val zone = ZoneId.of("America/Lima")
+        val now = ZonedDateTime.of(2026, 12, 3, 12, 0, 0, 0, zone)
+        fun ago(daysBack: Long, hours: Long = 0) = CommunityLogic.relativeAgo(now.minusDays(daysBack).minusHours(hours).toOffsetDateTime().toString(), now)
+        assertEquals("Hoy", ago(0, 5))
+        assertEquals("Ayer", ago(1))
+        assertEquals("Hace 3 días", ago(3))
+        assertEquals("Hace 1 semana", ago(9))
+        assertEquals("Hace 2 semanas", ago(15))
+        assertNull(CommunityLogic.relativeAgo(null, now))
+        // Formato del servidor (UTC con fracción de segundo).
+        assertEquals("Ayer", CommunityLogic.relativeAgo("2026-12-02T11:00:00.123456+00:00", now))
+    }
+
+    @Test fun caption_skipsTitleEqualToDestination() {
+        assertEquals("Un café increíble", PublicationText.caption("Villa Rica", "Un café increíble", "Villa Rica"))
+        assertEquals("Mi viaje. Un café", PublicationText.caption(" Mi viaje ", "Un café", "Villa Rica"))
+        assertEquals("", PublicationText.caption("VILLA RICA", null, "Villa Rica"))
+        assertNull(PublicationText.placeChip("villa rica", "Villa Rica"))
+        assertEquals("Moali", PublicationText.placeChip("Moali", "Villa Rica"))
+    }
+
+    @Test fun recommendation_splitsKnownTagsFromText() {
+        assertEquals(listOf("Tranquilo", "Bien ubicado") to "Volvería", PublicationText.recommendation("Tranquilo · Bien ubicado\nVolvería"))
+        assertEquals(listOf("Limpio") to "", PublicationText.recommendation("Limpio"))
+        // Una primera línea que no son etiquetas es texto normal.
+        assertEquals(emptyList<String>() to "Muy bonito · gracias", PublicationText.recommendation("Muy bonito · gracias"))
+    }
+
+    @Test fun comments_repliesUnderTheirParent() {
+        fun c(id: String, parent: String? = null) = TripComment(id = id, parentId = parent)
+        assertEquals(listOf("a", "a1", "a2", "b", "b1"),
+            orderedComments(listOf(c("a"), c("b"), c("a1", "a"), c("b1", "b"), c("a2", "a"))).map { it.id })
     }
 }

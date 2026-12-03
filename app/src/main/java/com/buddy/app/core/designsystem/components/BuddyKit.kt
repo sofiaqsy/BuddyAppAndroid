@@ -164,7 +164,7 @@ fun LocationPin(modifier: Modifier = Modifier, height: Dp = 14.dp, color: Color 
  * área táctil de 48 dp; se achica un poco al tocarlo.
  */
 @Composable
-fun CircleBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CircleBackButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Atrás") {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "backScale")
@@ -172,7 +172,7 @@ fun CircleBackButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier
             .size(48.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .semantics { role = Role.Button; contentDescription = "Atrás" },
+            .semantics { role = Role.Button; contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Box(

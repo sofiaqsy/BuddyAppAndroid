@@ -331,6 +331,12 @@ fun BuddyRoot() {
                         destinationId = destId,
                     )
                 },
+                // «+»: el mismo flujo que Yo «Nuevo trip» (iOS, Keyla 1 Dic 2026).
+                onNewTrip = {
+                    workspaceJourney = tripsVm.state.value.selectedTrip
+                        ?: com.buddy.app.features.trips.TripDraft.withPhotos(appCtx)
+                        ?: com.buddy.app.features.trips.TripDraft.currentOrNew(appCtx)
+                },
                 scrollToTopToken = tripsScrollToTop,
             )
             // Sin trips en Conexiones (Keyla, 23 Nov 2026): el botón lleva a Inicio.
@@ -473,6 +479,19 @@ fun BuddyRoot() {
         }
     }
 
+    // «Comunidad · Ciudad»: pantalla completa, sin barra de pestañas (iOS).
+    com.buddy.app.features.community.CommunityNav.city?.let { route ->
+        Box(Modifier.fillMaxSize().background(BuddyColor.Hueso).pointerInput(Unit) {}) {
+            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { com.buddy.app.features.community.CommunityNav.closeCity() }) {
+                com.buddy.app.features.community.CommunityCityScreen(
+                    route = route,
+                    onClose = { com.buddy.app.features.community.CommunityNav.closeCity() },
+                    onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
+                )
+            }
+        }
+    }
+
     perfilAbierto?.let { (id, nombre, avatar) ->
         Box(
             Modifier
@@ -492,6 +511,39 @@ fun BuddyRoot() {
                 onOpenTrips = { perfilAbierto = null; misTripsOpen = true },
                 vm = androidx.hilt.navigation.compose.hiltViewModel(key = id),
             )
+            }
+        }
+    }
+
+    // «Comunidad · Publicación»: la misma página desde cualquier entrada (estándar
+    // de publicaciones, Keyla 1 Dic 2026), encima de todo y sin barra de pestañas.
+    com.buddy.app.features.community.CommunityNav.post?.let { route ->
+        Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).pointerInput(Unit) {}) {
+            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { com.buddy.app.features.community.CommunityNav.closePost() }) {
+                androidx.compose.runtime.key(route.journey.id) {
+                    com.buddy.app.features.community.PublicationScreen(
+                        journey = route.journey,
+                        startAtComments = route.comments,
+                        onClose = { com.buddy.app.features.community.CommunityNav.closePost() },
+                        // Recomendación: el lugar en el mapa de su destino.
+                        onOpenPlace = { j ->
+                            val spot = j.spot
+                            val destId = j.destination?.id ?: j.destinationId
+                            if (spot?.id != null && destId != null) {
+                                val destName = j.destination?.name ?: j.place?.name ?: (spot.name ?: "")
+                                mapSpotId = spot.id
+                                mapSpotCard = com.buddy.app.features.trips.map.ApiGuideSpot(
+                                    id = spot.id, name = spot.name ?: "", lat = spot.lat ?: 0.0, lng = spot.lng ?: 0.0,
+                                    coverUrl = spot.coverUrl, destinationId = destId)
+                                mapJourney = com.buddy.app.core.data.model.ApiJourney(
+                                    id = spot.id, title = destName, status = "active",
+                                    destination = com.buddy.app.core.data.model.ApiDestinationRef(id = destId, name = destName, city = destName),
+                                    destinationId = destId,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
