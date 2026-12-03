@@ -115,9 +115,19 @@ data class ApiGalleryResponse(
 @Serializable
 data class ApiGalleryVisit(
     @SerialName("journey_id") val journeyId: String,
+    @SerialName("traveler_id") val travelerId: String? = null,
     val traveler: com.buddy.app.core.data.model.ApiUserRef? = null,
     val photos: List<String> = emptyList(),
-)
+    @SerialName("created_at") val createdAt: String? = null,
+    /** Las mismas fotos con su página (server nuevo); la primera es la portada. */
+    @SerialName("photo_pages") val photoPages: List<ApiGalleryPhotoPage>? = null,
+) {
+    /** La foto que representa la visita (iOS coverPhoto). */
+    val coverPhoto: String? get() = photoPages?.firstOrNull()?.url ?: photos.firstOrNull()
+}
+
+@Serializable
+data class ApiGalleryPhotoPage(val url: String, @SerialName("page_index") val pageIndex: Int = 0)
 
 data class FotoDeLugar(val url: String, val autor: String?)
 

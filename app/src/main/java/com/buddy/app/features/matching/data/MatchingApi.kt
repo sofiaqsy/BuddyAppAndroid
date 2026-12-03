@@ -235,6 +235,8 @@ data class ApiPlace(
     val lat: Double = 0.0,
     val lng: Double = 0.0,
     @SerialName("place_type") val placeType: String? = null,
+    /** «Sobre el lugar» de la ficha turística (iOS APIPlace.description). */
+    val description: String? = null,
 )
 
 @Serializable

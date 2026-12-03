@@ -74,7 +74,12 @@ interface BusinessApi {
 @Serializable data class FarmProfile(val about: String? = null, val contact: String? = null, val hours: Map<String, List<DayHours>>? = null)
 @Serializable data class FarmProfileBody(val about: String?, val contact: String?)
 @Serializable data class SpotHoursBody(val farmId: String, val hours: List<DayHours>)
-@Serializable data class SpotInfo(val about: String? = null, val hours: List<DayHours>? = null)
+@Serializable data class SpotInfo(
+    val about: String? = null,
+    val hours: List<DayHours>? = null,
+    /** Si este viajero guardó el lugar (botón Guardar de la ficha). */
+    @SerialName("saved_by_me") val savedByMe: Boolean = false,
+)
 
 /** Textos del horario, iguales a iOS HoursSummary. */
 object HoursSummary {
