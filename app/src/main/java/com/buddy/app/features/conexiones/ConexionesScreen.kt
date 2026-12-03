@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -109,28 +110,31 @@ fun ConexionesScreen(
     }
 
     // Chat con un negocio, a pantalla completa (como iOS).
-    var bizChat by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = androidx.compose.runtime.saveable.autoSaver()) {
-        androidx.compose.runtime.mutableStateOf<String?>(null) }
-    var bizChatTitle by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var bizChat by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<com.buddy.app.features.businesschat.BusinessChatTarget?>(null) }
     var inboxReload by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
-    bizChat?.let { id ->
+    bizChat?.let { t ->
         com.buddy.app.features.businesschat.BusinessChatScreen(
-            com.buddy.app.features.businesschat.BusinessChatTarget(title = bizChatTitle, conversationId = id),
+            t,
             onClose = { bizChat = null; inboxReload++ },
-            vm = hiltViewModel(key = "biz-$id"),
+            vm = hiltViewModel(key = "biz-${t.conversationId}"),
             onOpenTraveler = onOpenTraveler,
         )
         return
     }
 
-    Column(modifier.fillMaxSize().background(BuddyColor.Canvas)) {
+    Column(modifier.fillMaxSize().background(BuddyColor.Lienzo)) {
         // ── Header — igual que iOS (Villa Rica, 19 Nov 2026): título grande en
         // forest y una línea de contexto, como Comunidad.
-        Column(Modifier.padding(start = Spacing.edge, end = Spacing.edge, top = Spacing.md, bottom = Spacing.sm),
+        // Tablero «Conexiones · Lista» (1 Dic 2026): antetítulo, título y una línea de contexto.
+        Column(Modifier.padding(start = Spacing.edge, end = Spacing.edge, top = Spacing.md),
                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Tus conexiones", style = BuddyType.DisplayXL, color = BuddyColor.Brand,
+            com.buddy.app.features.community.Eyebrow("CONEXIONES")
+            Text("Tus conexiones", fontSize = 32.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                 letterSpacing = (-0.8).sp, color = BuddyColor.Verde900,
                  modifier = Modifier.semantics { heading() })
-            Text(if (businessFarmId != null) "Las preguntas de los visitantes a tu negocio" else "Tus conversaciones con los negocios", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+            Text(if (businessFarmId != null) "Las preguntas de los visitantes a tu negocio" else "Tus conversaciones con los negocios",
+                 fontSize = 15.sp, color = BuddyColor.InkMuted)
         }
 
         // ── Estado anónimo: invitación a crear perfil, no un tab vacío ─────
@@ -147,7 +151,7 @@ fun ConexionesScreen(
             )
             // Modo negocio: las preguntas de los visitantes a ese negocio (iOS, 25 Nov 2026).
             businessFarmId != null -> com.buddy.app.features.businesschat.VisitorInbox(
-                onOpen = { t -> bizChatTitle = t.title; bizChat = t.conversationId },
+                onOpen = { t -> bizChat = t },
                 empty = { BusinessInboxEmpty(businessName ?: "tu negocio") },
                 reloadKey = inboxReload,
                 farmId = businessFarmId,
@@ -155,7 +159,7 @@ fun ConexionesScreen(
             // Villa Rica V1 sin buddies: el visitante ve sus conversaciones con
             // negocios (Keyla, 23 Nov 2026), igual que iOS.
             !com.buddy.app.core.Features.SHOWS_BUDDY_TOOLS -> com.buddy.app.features.businesschat.VisitorInbox(
-                onOpen = { t -> bizChatTitle = t.title; bizChat = t.conversationId },
+                onOpen = { t -> bizChat = t },
                 empty = { EmptyConnectionsState(onCreateTrip = onOpenTrips) },
                 reloadKey = inboxReload,
             )
@@ -745,7 +749,7 @@ private fun EmptyConnectionsState(onCreateTrip: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Box(Modifier.size(56.dp).background(BuddyColor.PaleSage, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.People, contentDescription = null, Modifier.size(26.dp), tint = BuddyColor.Brand)
+            Icon(Icons.Outlined.Forum, contentDescription = null, Modifier.size(24.dp), tint = BuddyColor.Brand)
         }
         Spacer(Modifier.height(Spacing.md))
         Text("Todavía no tienes conversaciones", style = BuddyType.Title3, color = BuddyColor.Ink, textAlign = TextAlign.Center)

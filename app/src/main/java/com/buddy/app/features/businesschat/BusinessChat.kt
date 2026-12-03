@@ -93,7 +93,9 @@ data class BizCard(
 
 @Serializable data class BizMessage(val id: String, val senderRole: String, val body: String, val card: BizCard? = null, val createdAt: String? = null)
 @Serializable data class BizThread(val side: String = "traveler", val messages: List<BizMessage> = emptyList(), val blocked: Boolean? = null, val blockedByMe: Boolean? = null,
-                                   val conversation: BizConv? = null)
+                                   val conversation: BizConv? = null,
+                                   /** Hasta cuándo leyó el otro lado (migración 048): doble check en mis mensajes. */
+                                   val otherReadAt: String? = null)
 /** Para abrir el perfil del visitante desde el chat del negocio. */
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable data class BizConv(@kotlinx.serialization.json.JsonNames("traveler_id", "travelerId") val travelerId: String? = null)
@@ -101,6 +103,9 @@ data class BizCard(
 @Serializable data class BizConversation(
     val id: String, val farmId: String? = null, val spotId: String? = null, val businessName: String? = null,
     val travelerName: String? = null, val lastMessage: String? = null, val lastSender: String? = null, val lastAt: String? = null,
+    /** Rediseño de Conexiones (1 Dic 2026, migración 048). Nulos en servidores viejos. */
+    val unread: Int? = null, val about: String? = null, val otherReadAt: String? = null,
+    val photoUrl: String? = null, val category: String? = null,
 )
 @Serializable data class BizConversationsResponse(val conversations: List<BizConversation> = emptyList())
 @Serializable data class BizStartBody(val spotId: String)
@@ -168,6 +173,8 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
         val travelerId: String? = null,
         /** Texto para el cuadro de escribir; la pantalla lo toma una vez. */
         val draft: String? = null,
+        /** Hasta cuándo leyó el otro lado: doble check verde en mis mensajes. */
+        val otherReadAt: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -210,8 +217,9 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
         val t = runCatching { api.bizMessages(id) }.getOrNull() ?: return
         _state.update {
             it.copy(side = t.side, travelerId = t.conversation?.travelerId ?: it.travelerId, blocked = t.blocked ?: false, blockedByMe = t.blockedByMe ?: false,
-                    messages = if (t.messages != it.messages) t.messages else it.messages)
+                    otherReadAt = t.otherReadAt, messages = if (t.messages != it.messages) t.messages else it.messages)
         }
+        BizPending.markOpened(id)
     }
 
     fun removeCard() = _state.update { it.copy(pendingCard = null) }
@@ -268,125 +276,7 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
     }
 }
 
-// ── Pantalla del chat (iOS BusinessChatView): a pantalla completa ───────────
-
-@Composable
-fun BusinessChatScreen(target: BusinessChatTarget, onClose: () -> Unit, vm: BusinessChatViewModel = hiltViewModel(),
-                       /** Lado negocio: tocar el nombre abre el perfil del visitante (iOS, 25 Nov 2026). */
-                       onOpenTraveler: ((id: String, name: String) -> Unit)? = null) {
-    LaunchedEffect(target) { vm.open(target) }
-    BackHandler(onBack = onClose)
-    val s by vm.state.collectAsStateWithLifecycle()
-    var text by remember { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
-    var reportMenu by remember { mutableStateOf(false) }
-    var confirmBlock by remember { mutableStateOf(false) }
-    val list = rememberLazyListState()
-    LaunchedEffect(s.messages.size) { if (s.messages.isNotEmpty()) list.animateScrollToItem(s.messages.lastIndex) }
-    LaunchedEffect(s.draft) { s.draft?.let { text = it; vm.draftUsed() } }
-
-    Column(Modifier.fillMaxSize().background(BuddyColor.Canvas).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        // Barra: volver, nombre del negocio, ⋯ (reportar y bloquear)
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClose)
-                .semantics { contentDescription = "Volver" }, contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = BuddyColor.Ink)
-            }
-            val travelerId = s.travelerId.takeIf { s.side == "business" }
-            Text(target.title, style = BuddyType.Headline, color = BuddyColor.Ink, maxLines = 1,
-                 modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-                     .then(if (travelerId != null && onOpenTraveler != null)
-                         Modifier.clickable { onOpenTraveler(travelerId, target.title) }.semantics { contentDescription = "Ver perfil de ${target.title}" }
-                     else Modifier))
-            Box {
-                Box(Modifier.size(48.dp).clip(CircleShape)
-                    .clickable(enabled = s.conversationId != null) { menu = true }
-                    .semantics { contentDescription = "Más opciones" }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.MoreVert, null, tint = BuddyColor.Ink)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Reportar") }, onClick = { menu = false; reportMenu = true })
-                    if (!s.blocked) DropdownMenuItem(text = { Text("Bloquear") }, onClick = { menu = false; confirmBlock = true })
-                }
-                DropdownMenu(expanded = reportMenu, onDismissRequest = { reportMenu = false }) {
-                    BizReportReasons.forEach { (code, label) ->
-                        DropdownMenuItem(text = { Text(label) }, onClick = { reportMenu = false; vm.report(code) })
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = BuddyColor.Hairline)
-
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
-                   contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                   verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (s.loading) item { Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
-                CircularProgressIndicator(color = BuddyColor.Brand, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)) } }
-            else if (s.messages.isEmpty()) item {
-                Text(if (s.side == "traveler") "Escribe tu pregunta. El negocio te responderá aquí." else "Aún no hay mensajes.",
-                     style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center,
-                     modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp))
-            }
-            items(s.messages, key = { it.id }) { m -> Bubble(m, mine = m.senderRole == s.side, label = target::cardLabel) }
-        }
-
-        // Escribir (o el aviso de bloqueo)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            s.notice?.let { Text(it, style = BuddyType.Caption1, color = BuddyColor.Brand) }
-            if (s.blocked) {
-                Text(if (s.blockedByMe) "Bloqueaste esta conversación." else "Esta conversación ya no recibe mensajes.",
-                     style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            } else {
-                s.pendingCard?.let { c ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CardView(c, target.cardLabel(c.kind))
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(BuddyColor.SageTint).clickable { vm.removeCard() }
-                            .semantics { contentDescription = "Quitar tarjeta" }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Close, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-                s.error?.let { Text(it, style = BuddyType.Caption1, color = BuddyColor.ErrorRed) }
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(20.dp)).background(BuddyColor.Surface)
-                        .padding(horizontal = 14.dp, vertical = 11.dp)) {
-                        if (text.isEmpty()) Text(if (s.side == "traveler") "Escribe tu pregunta…" else "Escribe tu respuesta…",
-                                                 style = BuddyType.Callout, color = BuddyColor.InkFaint)
-                        BasicTextField(text, { text = it }, textStyle = BuddyType.Callout.copy(color = BuddyColor.Ink),
-                                       cursorBrush = SolidColor(BuddyColor.Brand), maxLines = 4, modifier = Modifier.fillMaxWidth())
-                    }
-                    val canSend = text.isNotBlank() && !s.sending && s.conversationId != null
-                    Box(Modifier.size(44.dp).clip(CircleShape)
-                        .background(if (canSend) BuddyColor.Brand else BuddyColor.InkMuted.copy(alpha = 0.4f))
-                        .clickable(enabled = canSend) { vm.send(text) { text = "" } }
-                        .semantics { contentDescription = "Enviar" }, contentAlignment = Alignment.Center) {
-                        if (s.sending) CircularProgressIndicator(color = BuddyColor.InkInverse, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        else Icon(Icons.Filled.ArrowUpward, null, tint = BuddyColor.InkInverse)
-                    }
-                }
-            }
-        }
-    }
-
-    if (confirmBlock) AlertDialog(
-        onDismissRequest = { confirmBlock = false },
-        title = { Text(if (s.side == "traveler") "¿Bloquear a este negocio?" else "¿Bloquear a esta persona?") },
-        text = { Text("Ya no podrán escribirse en esta conversación y desaparecerá de tu lista.") },
-        confirmButton = { TextButton(onClick = { confirmBlock = false; vm.block() }) { Text("Bloquear", color = BuddyColor.ErrorRed) } },
-        dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancelar") } },
-    )
-}
-
-@Composable
-private fun Bubble(m: BizMessage, mine: Boolean, label: (String) -> String) {
-    Column(Modifier.fillMaxWidth().padding(start = if (mine) 48.dp else 0.dp, end = if (mine) 0.dp else 48.dp),
-           horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        m.card?.let { CardView(it, label(it.kind)) }
-        Text(m.body, style = BuddyType.Body, color = if (mine) BuddyColor.InkInverse else BuddyColor.Ink,
-             modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) BuddyColor.Brand else BuddyColor.Surface)
-                 .padding(horizontal = 14.dp, vertical = 10.dp))
-    }
-}
+// La pantalla del chat está en BusinessChatScreen.kt (tablero «Conexiones · Chat», 1 Dic 2026).
 
 /** La tarjeta del lugar o del producto por el que se pregunta. */
 @Composable
@@ -449,13 +339,16 @@ fun AskBusinessRow(onClick: () -> Unit) {
 
 @HiltViewModel
 class VisitorInboxViewModel @Inject constructor(private val api: HomeApi) : ViewModel() {
-    data class UiState(val loading: Boolean = true, val items: List<BizConversation> = emptyList(), val error: String? = null)
+    data class UiState(val loading: Boolean = true, val items: List<BizConversation> = emptyList(), val error: String? = null,
+                       val refreshing: Boolean = false)
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     fun load(farmId: String? = null) = viewModelScope.launch {
+        _state.update { it.copy(refreshing = !it.loading) }
         runCatching { api.bizConversations(farmId).conversations }
             .onSuccess { list -> _state.update { UiState(loading = false, items = list) }; BizPending.update(list, asBusiness = farmId != null) }
-            .onFailure { _state.update { it.copy(loading = false, error = "No pudimos cargar tus conversaciones.") } }
+            // Sin señal se queda lo que ya se veía.
+            .onFailure { _state.update { it.copy(loading = false, refreshing = false, error = "No pudimos cargar tus conversaciones. Desliza hacia abajo para intentar de nuevo.") } }
     }
 }
 
@@ -466,7 +359,31 @@ object BizPending {
     val count: StateFlow<Int> = _count.asStateFlow()
     /** En modo negocio espera respuesta lo que escribió el visitante; si no, lo del negocio. */
     fun isPending(c: BizConversation, asBusiness: Boolean) = c.lastSender == (if (asBusiness) "traveler" else "business")
-    fun update(items: List<BizConversation>, asBusiness: Boolean) { _count.value = items.count { isPending(it, asBusiness) } }
+
+    /** Conversaciones sin leer: el número del servidor (`unread`) si viene; si no, la última
+     *  palabra es del otro lado. Es lo mismo que «Sin leer» en la lista. */
+    fun unreadConversations(items: List<BizConversation>, asBusiness: Boolean) =
+        items.count { c -> c.unread?.let { it > 0 } ?: isPending(c, asBusiness) }
+
+    private var items: List<BizConversation> = emptyList()
+    private var asBusiness = false
+    /** Chats abiertos en esta sesión: ya se leyeron aunque la lista aún no se recargue. */
+    private val opened = mutableSetOf<String>()
+
+    @Synchronized fun update(items: List<BizConversation>, asBusiness: Boolean) {
+        this.items = items; this.asBusiness = asBusiness
+        // Lo que el servidor ya da por leído deja de necesitar el ajuste local.
+        opened.retainAll { id -> items.any { it.id == id && (it.unread ?: 1) > 0 } }
+        recount()
+    }
+
+    /** Al abrir un chat, el círculo de Conexiones baja enseguida (iOS, 2 Dic 2026). */
+    @Synchronized fun markOpened(conversationId: String) { opened += conversationId; recount() }
+
+    /** Al cerrar sesión: las conversaciones son de otra persona. */
+    @Synchronized fun clear() { items = emptyList(); opened.clear(); _count.value = 0 }
+
+    private fun recount() { _count.value = unreadConversations(items.filter { it.id !in opened }, asBusiness) }
 }
 
 /** Conversación abierta desde una notificación (Keyla, 25 Nov 2026). */
@@ -474,37 +391,4 @@ object BizChatLinks {
     val pending = MutableStateFlow<String?>(null)
 }
 
-/** Lista de conversaciones del visitante; vacía, muestra [empty]. */
-@Composable
-fun VisitorInbox(onOpen: (BusinessChatTarget) -> Unit, empty: @Composable () -> Unit, reloadKey: Any? = null,
-                 /** Negocio activo: las preguntas de los visitantes a ese negocio (iOS BusinessInboxView). */
-                 farmId: String? = null,
-                 vm: VisitorInboxViewModel = hiltViewModel()) {
-    val asBusiness = farmId != null
-    LaunchedEffect(reloadKey, farmId) { vm.load(farmId) }
-    val s by vm.state.collectAsStateWithLifecycle()
-    when {
-        s.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = BuddyColor.Brand, strokeWidth = 2.5.dp) }
-        s.items.isEmpty() -> empty()
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 40.dp)) {
-            items(s.items, key = { it.id }) { c ->
-                val name = if (asBusiness) c.travelerName ?: "Visitante" else c.businessName ?: "Negocio"
-                Row(Modifier.fillMaxWidth().clickable { onOpen(BusinessChatTarget(title = name, conversationId = c.id)) }
-                        .background(BuddyColor.Surface).padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
-                        Text(name.take(1), style = BuddyType.Headline, color = BuddyColor.Brand)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(name, style = BuddyType.Headline, color = BuddyColor.Ink, maxLines = 1)
-                        Text((if (c.lastSender == (if (asBusiness) "business" else "traveler")) "Tú: " else "") + (c.lastMessage ?: ""),
-                             style = BuddyType.Footnote, color = BuddyColor.InkMuted, maxLines = 2)
-                    }
-                    if (BizPending.isPending(c, asBusiness)) com.buddy.app.core.designsystem.components.UnreadBadge(1)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.Brand)
-                }
-                HorizontalDivider(color = BuddyColor.Hairline)
-            }
-        }
-    }
-}
+// La lista (VisitorInbox) está en ConexionesInbox.kt (tablero «Conexiones · Lista», 1 Dic 2026).

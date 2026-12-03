@@ -453,7 +453,8 @@ fun BuddyRoot() {
         val title = if (activeFarmForBadge != null) conv?.travelerName ?: "Visitante" else conv?.businessName ?: "Negocio"
         Box(Modifier.fillMaxSize().background(BuddyColor.Canvas).pointerInput(Unit) {}) {
             com.buddy.app.features.businesschat.BusinessChatScreen(
-                target = com.buddy.app.features.businesschat.BusinessChatTarget(title = title, conversationId = id),
+                target = com.buddy.app.features.businesschat.BusinessChatTarget(title = title, conversationId = id, spotId = conv?.spotId,
+                    photoUrl = com.buddy.app.features.businesschat.BusinessPhotos.photo(conv?.spotId, conv?.photoUrl), category = conv?.category),
                 onClose = { com.buddy.app.features.businesschat.BizChatLinks.pending.value = null; bizInboxVm.load(activeFarmForBadge) },
                 onOpenTraveler = { tid, name -> perfilAbierto = Triple(tid, name, null) },
             )
