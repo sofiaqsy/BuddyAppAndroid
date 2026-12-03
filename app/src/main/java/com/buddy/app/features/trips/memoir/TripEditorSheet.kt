@@ -117,16 +117,9 @@ fun TripEditorSheet(
                 val pages = book.pages.filter { pg ->
                     pg.itemSnapshots.isNotEmpty() || (pg.backgroundImageFile != null && !pg.backgroundImageFile.startsWith("bg_strip_"))
                 }.toList()
-                val app = context.applicationContext
+                // El aviso de arriba cuenta la subida y ofrece «Reintentar» (iOS UploadStatus).
                 if (pages.isNotEmpty()) publishVm.viewModelScope.launch {
-                    android.widget.Toast.makeText(app, "Publicando tu trip…", android.widget.Toast.LENGTH_SHORT).show()
-                    val ok = publishVm.publish(journey, pages, persistence)
-                    android.widget.Toast.makeText(
-                        app,
-                        if (ok) "Listo, tu trip ya está publicado"
-                        else "Sin señal: no se publicó. Tus fotos siguen guardadas.",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
+                    publishVm.publish(journey, pages, persistence)
                     onTripPublished()
                 }
             }) else null,
@@ -137,14 +130,19 @@ fun TripEditorSheet(
         )
     }
 
-    // Borrador: el lugar se elige al publicar; ahí se crea el trip, se mueven las
-    // fotos a su id y se publica (Keyla, 28 Nov 2026, como iOS).
+    // Borrador: paso 3 «Nueva publicación» (iOS CrearPublicarView, 1 Dic 2026). Ahí se
+    // elige dónde fue y se crea el trip; se mueven las fotos a su id y se publica.
     if (choosingPlace) {
         androidx.activity.compose.BackHandler { choosingPlace = false }
-        com.buddy.app.features.trips.register.RegisterTripScreen(
-            heading = "Publica tu trip",
-            submitTitle = "Publicar trip",
+        CrearPublicarScreen(
+            draftId = journey.id,
             previewPages = remember { book.previewPages() },
+            onBack = { choosingPlace = false },
+            // Guardar borrador: queda en el teléfono y el editor se cierra (iOS).
+            onSaveDraft = {
+                choosingPlace = false
+                book.exitEdit(book.editingCanvas.canvasW, book.editingCanvas.canvasH)
+            },
             onCreated = { created ->
                 choosingPlace = false
                 val w = book.editingCanvas.canvasW; val h = book.editingCanvas.canvasH
@@ -157,18 +155,13 @@ fun TripEditorSheet(
                         persistence.moveAll(journey.id, created.id)
                     }
                     com.buddy.app.features.trips.TripDraft.clear(app, deleteFiles = false)
-                    android.widget.Toast.makeText(app, "Publicando tu trip…", android.widget.Toast.LENGTH_SHORT).show()
                     val pages = draftPages.filter { pg ->
                         pg.itemSnapshots.isNotEmpty() || (pg.backgroundImageFile != null && !pg.backgroundImageFile.startsWith("bg_strip_"))
                     }
-                    val ok = publishVm.publish(created, pages, persistence)
-                    android.widget.Toast.makeText(app,
-                        if (ok) "Listo, tu trip ya está publicado" else "Sin señal: no se publicó. Tus fotos siguen guardadas.",
-                        android.widget.Toast.LENGTH_LONG).show()
+                    publishVm.publish(created, pages, persistence)
                     onTripPublished()
                 }
             },
-            onBack = { choosingPlace = false },
         )
         return
     }

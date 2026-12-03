@@ -136,23 +136,12 @@ fun VisitorInboxContent(s: VisitorInboxViewModel.UiState, asBusiness: Boolean, o
 
 @Composable
 private fun SearchField(query: String, asBusiness: Boolean, onQuery: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(48.dp).background(Color.White, CircleShape).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BuddyIcon(BuddyIconName.Buscar, size = 18.dp, color = BuddyColor.InkMuted, duotone = false)
-        Box(Modifier.weight(1f)) {
-            val style = TextStyle(fontSize = 15.sp, color = BuddyColor.Verde900)
-            if (query.isEmpty()) Text(if (asBusiness) "Buscar un visitante o mensaje" else "Buscar un negocio o mensaje",
-                                      style = style.copy(color = BuddyColor.InkMuted), maxLines = 1)
-            BasicTextField(query, onQuery, singleLine = true, textStyle = style, cursorBrush = SolidColor(BuddyColor.Verde900),
-                           keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                           modifier = Modifier.fillMaxWidth().testTag("conexionesSearch"))
-        }
-        if (query.isNotEmpty()) {
-            Box(Modifier.size(44.dp).pressable { onQuery("") }.semantics { contentDescription = "Borrar búsqueda" }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Cancel, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
+    // El mismo buscador de toda la app (iOS SearchPill).
+    com.buddy.app.core.designsystem.components.SearchPill(
+        query, onQuery,
+        placeholder = if (asBusiness) "Buscar un visitante o mensaje" else "Buscar un negocio o mensaje",
+        testTag = "conexionesSearch",
+    )
 }
 
 @Composable
