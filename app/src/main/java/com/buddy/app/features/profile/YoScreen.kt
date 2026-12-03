@@ -185,58 +185,6 @@ fun YoScreen(
         if (session?.isVerified == true) viewModel.load()
     }
 
-    // "Recomienda un lugar" en una sola pantalla (iOS, 28 Nov 2026). La hoja de
-    // elegir lugar se pinta encima (más abajo) y devuelve lo elegido aquí.
-    // La ventana del diálogo no recibe el inset de la barra de gestos: se mide aquí.
-    val navBarBottom = WindowInsets.navigationBars
-        .asPaddingValues().calculateBottomPadding()
-    if (tripsState.recomendarFormOpen) androidx.compose.ui.window.Dialog(
-        onDismissRequest = tripsViewModel::closeRecomendarForm,
-        // Pantalla completa sobre la barra de pestañas: el botón fijo queda visible.
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
-    ) { androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxSize().background(com.buddy.app.core.designsystem.BuddyColor.Canvas).padding(bottom = navBarBottom + 40.dp)) {
-        com.buddy.app.features.trips.RecomendarLugarScreen(
-            placeName = tripsState.formSpot?.name ?: tripsState.formNuevo?.nombre,
-            nearbySpots = tripsState.nearbySpots,
-            selectedSpotId = tripsState.formSpot?.id,
-            onToggleSpot = tripsViewModel::toggleFormSpot,
-            onPickPlace = {
-                shareLugarStep = com.buddy.app.features.trips.ShareLugarStep.Map
-                tripsViewModel.openShareLugar()
-            },
-            onClose = tripsViewModel::closeRecomendarForm,
-            onRecommend = { jpegs, comentario, done ->
-                tripsViewModel.publicarRecomendacion(jpegs, comentario) { ok -> if (ok) viewModel.load(); done(ok) }
-            },
-        )
-    }
-        if (tripsState.showShareLugarSheet) {
-            com.buddy.app.features.trips.CompartirLugarSheet(
-                step = shareLugarStep,
-                nearbySpots = tripsState.nearbySpots,
-                isPrefetchingNearby = tripsState.isPrefetchingNearby,
-                userLat = tripsState.shareLugarLat,
-                userLng = tripsState.shareLugarLng,
-                categories = tripsState.spotCategories,
-                isSubmitting = tripsState.isSharingLugar,
-                errorMessage = tripsState.shareLugarError,
-                onDismiss = tripsViewModel::closeShareLugar,
-                // Desde el formulario el mapa es el único paso: atrás vuelve al formulario.
-                onStep = {
-                    if (it == com.buddy.app.features.trips.ShareLugarStep.Choose) tripsViewModel.closeShareLugar()
-                    else shareLugarStep = it
-                },
-                onPickSpot = tripsViewModel::pickSpot,
-                onPropose = { nombre, categoriaId -> tripsViewModel.proposeSpot(nombre, categoriaId) },
-                onProposeAt = { nombre, categoriaId, lat, lng ->
-                    tripsViewModel.proposeSpot(nombre, categoriaId, lat, lng)
-                },
-            )
-        }
-    }
-
     // Lugar nuevo del mapa: fotos primero; se crea al publicar (26 Nov 2026).
     tripsState.nuevoLugar?.let { lugar ->
         com.buddy.app.features.trips.RecomendarFotosScreen(lugar, onClose = tripsViewModel::cancelNuevoLugar) { jpegs, done ->
@@ -245,7 +193,8 @@ fun YoScreen(
         return
     }
 
-    if (tripsState.showShareLugarSheet) {
+    // Con «Recomendar» abierto, la hoja la pinta su capa (YoOverlays): una sola, no dos.
+    if (tripsState.showShareLugarSheet && !tripsState.recomendarFormOpen) {
         com.buddy.app.features.trips.CompartirLugarSheet(
             step = shareLugarStep,
             nearbySpots = tripsState.nearbySpots,
@@ -1361,6 +1310,61 @@ fun YoOverlays(
             }
         }
     }
+
+    // «Recomendar un lugar» en 3 pasos y Listo (iOS RecomendarLugarView, 2-3 Dic 2026). La hoja
+    // del mapa se pinta encima (más abajo) y devuelve lo elegido aquí.
+    val tripsState by tripsViewModel.state.collectAsState()
+    var shareLugarStep by remember { mutableStateOf(com.buddy.app.features.trips.ShareLugarStep.Choose) }
+    val recCtx = androidx.compose.ui.platform.LocalContext.current
+    // Publicada la recomendación (en segundo plano), Yo vuelve a pedir sus lugares.
+    val recPublished = com.buddy.app.features.trips.RecommendUpload.publishedVersion
+    androidx.compose.runtime.LaunchedEffect(recPublished) { if (recPublished > 0) viewModel.load() }
+    // Capa a pantalla completa sobre la app (sin barra de pestañas), como Ajustes y «Ver N».
+    if (tripsState.recomendarFormOpen) Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).pointerInput(Unit) {}) {
+        com.buddy.app.features.trips.RecomendarLugarScreen(
+            firstName = state.user?.fullName?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }
+                ?.let { com.buddy.app.features.community.CommunityLogic.capitalized(it) },
+            nearbySpots = tripsState.nearbySpots,
+            chosenSpot = tripsState.formSpot,
+            chosenNewName = tripsState.formNuevo?.nombre,
+            onToggleSpot = tripsViewModel::toggleFormSpot,
+            onPickOnMap = {
+                shareLugarStep = com.buddy.app.features.trips.ShareLugarStep.Map
+                tripsViewModel.openShareLugar()
+            },
+            search = tripsViewModel::searchRecommendSpots,
+            onClose = tripsViewModel::closeRecomendarForm,
+            onReset = tripsViewModel::resetRecomendarPlace,
+            onRecommend = { uris, picked, comment ->
+                tripsViewModel.publicarRecomendacion(recCtx, uris,
+                    com.buddy.app.features.trips.RecommendText.description(picked, comment))
+            },
+        )
+        if (tripsState.showShareLugarSheet) {
+            com.buddy.app.features.trips.CompartirLugarSheet(
+                step = shareLugarStep,
+                nearbySpots = tripsState.nearbySpots,
+                isPrefetchingNearby = tripsState.isPrefetchingNearby,
+                userLat = tripsState.shareLugarLat,
+                userLng = tripsState.shareLugarLng,
+                categories = tripsState.spotCategories,
+                isSubmitting = tripsState.isSharingLugar,
+                errorMessage = tripsState.shareLugarError,
+                onDismiss = tripsViewModel::closeShareLugar,
+                // Desde el formulario el mapa es el único paso: atrás vuelve al formulario.
+                onStep = {
+                    if (it == com.buddy.app.features.trips.ShareLugarStep.Choose) tripsViewModel.closeShareLugar()
+                    else shareLugarStep = it
+                },
+                onPickSpot = tripsViewModel::pickSpot,
+                onPropose = { nombre, categoriaId -> tripsViewModel.proposeSpot(nombre, categoriaId) },
+                onProposeAt = { nombre, categoriaId, lat, lng ->
+                    tripsViewModel.proposeSpot(nombre, categoriaId, lat, lng)
+                },
+            )
+        }
+    }
+
 
     // ── Diálogos de Ajustes — misma copy que iOS ──────────────────────────────
     if (showLogout) {

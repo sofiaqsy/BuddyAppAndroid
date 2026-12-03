@@ -315,37 +315,22 @@ class TripsViewModel @Inject constructor(
     }
     fun closeRecomendarForm() = _state.update { it.copy(recomendarFormOpen = false, formSpot = null, formNuevo = null) }
 
-    /** "Recomendar" del formulario: crea el lugar (si es nuevo) y la recomendación
-     *  con su comentario, sube las fotos y la publica. */
-    fun publicarRecomendacion(jpegs: List<ByteArray>, comentario: String, done: (Boolean) -> Unit) {
+    /** «Recomendar otro lugar» (Listo): el formulario sigue abierto, sin lugar elegido. */
+    fun resetRecomendarPlace() = _state.update { it.copy(formSpot = null, formNuevo = null) }
+
+    /** Paso 1 · buscar en el catálogo de Buddy (iOS searchCuratedSpots), cerca de donde estás. */
+    suspend fun searchRecommendSpots(q: String): List<com.buddy.app.features.home.data.ApiNearbySpot> {
         val s = _state.value
-        viewModelScope.launch {
-            val ok = runCatching {
-                val (spotId, lat, lng) = when {
-                    s.formSpot != null -> Triple(s.formSpot.id, s.formSpot.lat, s.formSpot.lng)
-                    s.formNuevo != null -> {
-                        val n = s.formNuevo
-                        val spot = api.proposeSpot(com.buddy.app.features.home.data.ProposeSpotBody(
-                            name = n.nombre, lat = n.lat, lng = n.lng, categoryId = n.categoriaId))
-                        Triple(spot.id, n.lat, n.lng)
-                    }
-                    else -> error("sin lugar")
-                }
-                val journey = api.createJourney(com.buddy.app.features.home.data.CreateJourneyBody(
-                    spotId = spotId, lat = lat, lng = lng, attachToTrip = false,
-                    description = comentario.trim().ifEmpty { null }))
-                val parts = jpegs.flatMapIndexed { i, jpg ->
-                    listOf(
-                        okhttp3.MultipartBody.Part.createFormData("page_$i", "page_$i.jpg",
-                            okhttp3.RequestBody.create(okhttp3.MediaType.Companion.run { "image/jpeg".toMediaType() }, jpg)),
-                        okhttp3.MultipartBody.Part.createFormData("client_page_id_$i", java.util.UUID.randomUUID().toString()),
-                    )
-                }
-                api.uploadJourneyPages(journey.id, parts)
-                api.publishJourney(journey.id, com.buddy.app.features.home.data.PublishBody(status = "completed", isPublic = true))
-            }.onFailure { Log.e(TAG, "publicarRecomendacion failed", it) }.isSuccess
-            if (ok) closeRecomendarForm()
-            done(ok)
+        return api.searchCuratedSpots(q, s.shareLugarLat, s.shareLugarLng).spots
+    }
+
+    /** «Recomendar {lugar}» (iOS recommend()): la pantalla pasa a Listo y la subida sigue en
+     *  segundo plano con el aviso de arriba; «Reintentar» continúa sin duplicar. */
+    fun publicarRecomendacion(ctx: android.content.Context, photos: List<android.net.Uri>, description: String?) {
+        val s = _state.value
+        val app = ctx.applicationContext
+        RecommendUpload.start(api, s.formSpot?.id, s.formNuevo, description, photos.size) {
+            photos.mapNotNull { runCatching { com.buddy.app.features.business.Jpeg.from(app, it) }.getOrNull() }
         }
     }
 

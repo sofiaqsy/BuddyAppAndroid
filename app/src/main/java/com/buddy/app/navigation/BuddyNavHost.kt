@@ -528,6 +528,9 @@ fun BuddyRoot() {
         }
     }
 
+    // Aviso de subida de fotos encima de todo (iOS UploadStatusBanner, Keyla 25 Nov 2026).
+    com.buddy.app.core.designsystem.components.UploadStatusBanner(
+        Modifier.align(androidx.compose.ui.Alignment.TopCenter).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.Companion.statusBars).padding(top = 4.dp))
     }
 }
 
