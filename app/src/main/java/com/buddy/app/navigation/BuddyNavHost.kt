@@ -274,6 +274,23 @@ fun BuddyRoot() {
         return
     }
 
+    // Lugar para recomendar (Yo y «Ver N»): su ficha en el mapa con «Añadir foto».
+    val recommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
+        val destId = card.destinationId
+        if (destId != null) {
+            mapRecommend = true
+            mapSpotId = card.id
+            mapJourney = com.buddy.app.core.data.model.ApiJourney(
+                id = card.id, title = card.destinationName ?: card.name, status = "active",
+                destination = com.buddy.app.core.data.model.ApiDestinationRef(
+                    id = destId, name = card.destinationName ?: card.name,
+                    city = card.destinationName ?: card.name, lat = card.lat, lng = card.lng,
+                ),
+                destinationId = destId,
+            )
+        }
+    }
+
     // Box y no dos hermanos sueltos: el perfil se dibuja ENCIMA del Scaffold,
     // tapando también la barra de tabs — es una pantalla, no un tab más.
     Box(Modifier.fillMaxSize()) {
@@ -397,21 +414,7 @@ fun BuddyRoot() {
                 modifier,
                 onOpenTrips = { misTripsOpen = true },
                 onOpenTripEditor = { workspaceJourney = it },
-                onRecommendPlace = { card ->
-                    val destId = card.destinationId
-                    if (destId != null) {
-                        mapRecommend = true
-                        mapSpotId = card.id
-                        mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                            id = card.id, title = card.destinationName ?: card.name, status = "active",
-                            destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                                id = destId, name = card.destinationName ?: card.name,
-                                city = card.destinationName ?: card.name, lat = card.lat, lng = card.lng,
-                            ),
-                            destinationId = destId,
-                        )
-                    }
-                },
+                onRecommendPlace = recommendPlace,
                 onOpenPlace = { card ->
                     val destId = card.destinationId
                     if (destId != null) {
@@ -560,6 +563,34 @@ fun BuddyRoot() {
         }
     }
 
+    // Perfil de otro viajero: debajo de las páginas de lugares, que se abren desde él.
+    perfilAbierto?.let { (id, nombre, avatar) ->
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(BuddyColor.Canvas)
+                .pointerInput(Unit) {},
+        ) {
+            // Mi propio perfil se muestra como la pantalla del tab Yo, que no
+            // trae flecha de volver: sin esto, el botón del sistema saldría de
+            // la app en vez de cerrar la capa.
+            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { perfilAbierto = null }) {
+            com.buddy.app.features.profile.UserProfileScreen(
+                travelerId = id,
+                previewName = nombre,
+                previewAvatarUrl = avatar,
+                onBack = { perfilAbierto = null },
+                onOpenTrips = { perfilAbierto = null; misTripsOpen = true },
+                onOpenPlace = abrirLugar,
+                vm = androidx.hilt.navigation.compose.hiltViewModel(key = id),
+            )
+            }
+        }
+    }
+
+    // Yo: Ajustes, Editar perfil, Cambiar de cuenta y «Ver N» (sin barra de pestañas).
+    com.buddy.app.features.profile.YoOverlays(onRecommendPlace = recommendPlace)
+
     // Páginas de lugares apiladas como la navegación de iOS (ficha turística o del negocio,
     // «Ver N», producto, pedir reserva, chat con el negocio): encima de Inicio, Buscar y
     // Listado; la Publicación que abre una foto va encima de ellas. Volver quita la de arriba.
@@ -596,29 +627,6 @@ fun BuddyRoot() {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    perfilAbierto?.let { (id, nombre, avatar) ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(BuddyColor.Canvas)
-                .pointerInput(Unit) {},
-        ) {
-            // Mi propio perfil se muestra como la pantalla del tab Yo, que no
-            // trae flecha de volver: sin esto, el botón del sistema saldría de
-            // la app en vez de cerrar la capa.
-            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { perfilAbierto = null }) {
-            com.buddy.app.features.profile.UserProfileScreen(
-                travelerId = id,
-                previewName = nombre,
-                previewAvatarUrl = avatar,
-                onBack = { perfilAbierto = null },
-                onOpenTrips = { perfilAbierto = null; misTripsOpen = true },
-                vm = androidx.hilt.navigation.compose.hiltViewModel(key = id),
-            )
             }
         }
     }

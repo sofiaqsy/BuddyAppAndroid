@@ -27,6 +27,7 @@ import javax.inject.Inject
 class YoViewModel @Inject constructor(
     private val api: ProfileApi,
     private val sessionStore: SessionStore,
+    private val auth: com.buddy.app.features.authentication.data.AuthRepository,
 ) : ViewModel() {
 
     data class State(
@@ -57,11 +58,13 @@ class YoViewModel @Inject constructor(
 
     init { load() }
 
-    fun load() {
-        viewModelScope.launch {
+    fun load() { viewModelScope.launch { refresh() } }
+
+    /** Carga el perfil; tirar hacia abajo en Yo espera a que termine. */
+    suspend fun refresh() {
             try {
                 val myId = sessionStore.current()?.travelerId ?: run {
-                    _state.update { it.copy(isLoading = false) }; return@launch
+                    _state.update { it.copy(isLoading = false) }; return
                 }
                 coroutineScope {
                     // onFailure con log: un fallo silencioso aquí se ve como
@@ -87,8 +90,37 @@ class YoViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "load failed", e)
                 _state.update { it.copy(isLoading = false) }
+            }
+    }
+
+    /** «Ver N»: hasta 30 de mis recomendaciones; null si no hubo señal. */
+    suspend fun allShares(): List<com.buddy.app.core.data.model.ApiPlaceCard>? {
+        val myId = sessionStore.current()?.travelerId ?: return emptyList()
+        return runCatching { api.shares(myId, limit = 30).items }.onFailure { Log.e(TAG, "allShares failed", it) }.getOrNull()
+    }
+
+    /** Recomendación quitada (Yo o «Ver N»): sale de la fila sin recargar. */
+    fun removeShare(spotId: String) = _state.update { s -> s.copy(shares = s.shares.filter { it.id != spotId }) }
+
+    /**
+     * Editar perfil: nombre y estado (iOS EditProfileView). Solo cambia lo que se ve
+     * cuando el servidor guardó los dos.
+     */
+    fun saveProfile(name: String, bio: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val myId = _state.value.user?.id ?: sessionStore.current()?.travelerId ?: return@launch onResult(false)
+            runCatching {
+                auth.completeProfile(name)
+                api.updateBio(myId, BioBody(bio))
+            }.onSuccess {
+                _state.update { s -> s.copy(user = s.user?.copy(fullName = name, bio = bio)) }
+                onResult(true)
+            }.onFailure {
+                Log.e(TAG, "saveProfile failed", it)
+                onResult(false)
             }
         }
     }

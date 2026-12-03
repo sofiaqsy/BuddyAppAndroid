@@ -101,6 +101,8 @@ class SessionViewModel @Inject constructor(
             com.buddy.app.features.place.SpotSaves.clear()
             com.buddy.app.features.place.SavedProducts.clear()
             com.buddy.app.features.businesschat.BizPending.clear()
+            com.buddy.app.features.profile.SavedStore.clear()
+            com.buddy.app.features.profile.YoNav.closeAll()
 
             authRepo.signOut()
             travelerRepo.ensureSession()   // vuelve a guest silencioso, como iOS

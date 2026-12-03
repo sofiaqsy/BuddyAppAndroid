@@ -43,6 +43,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import coil.compose.AsyncImage
@@ -94,6 +101,7 @@ class UserProfileViewModel @Inject constructor(
 
     suspend fun cargar(travelerId: String) {
         if (state.user != null) return
+        if (state.loadFailed) state = state.copy(isLoadingUser = true, loadFailed = false)
         withContext(Dispatchers.IO) {
             val user = async { runCatching { api.user(travelerId) }.getOrNull() }
             val stickers = async { runCatching { api.stickers(travelerId) }.getOrDefault(emptyList()) }
@@ -140,6 +148,8 @@ fun UserProfileScreen(
     /** A dónde llevan las acciones del perfil PROPIO. Solo se usa cuando el
      *  perfil abierto resulta ser el mío. */
     onOpenTrips: () -> Unit = {},
+    /** Un lugar que recomienda: su ficha (la misma que desde Inicio). */
+    onOpenPlace: (ApiPlaceCard) -> Unit = { com.buddy.app.features.place.PlaceNav.openPlace(it) },
     vm: UserProfileViewModel = hiltViewModel(),
     sessionVm: com.buddy.app.features.authentication.SessionViewModel = hiltViewModel(),
 ) {
@@ -162,185 +172,100 @@ fun UserProfileScreen(
 
     LaunchedEffect(travelerId) { vm.cargar(travelerId) }
     val state = vm.state
-    val nombre = state.user?.fullName ?: previewName ?: "Buddy"
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val nombre = com.buddy.app.features.community.CommunityLogic.capitalized(state.user?.fullName ?: previewName)
 
+    // Perfil de otro viajero como iOS TravelerProfileView (1-3 Dic 2026): quién es, Seguir,
+    // los lugares que recomienda y sus publicaciones, que abren la misma Publicación de siempre.
     Column(
-        Modifier.fillMaxSize().background(BuddyColor.Canvas).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().background(BuddyColor.Canvas)
+            .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.Companion.statusBars)
+            .verticalScroll(rememberScrollState()).testTag("travelerProfile"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "Volver", tint = BuddyColor.Ink)
+        com.buddy.app.core.designsystem.components.CircleBackButton(
+            onClick = onBack, label = "Volver", modifier = Modifier.padding(start = Spacing.edge, top = 8.dp))
+
+        // ── Cabecera: foto, nombre, una línea de contexto y Seguir ──
+        Column(Modifier.padding(horizontal = Spacing.edge), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Box(Modifier.size(88.dp).clip(CircleShape).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
+                    val avatar = state.user?.avatarUrl ?: previewAvatarUrl
+                    if (avatar != null) AsyncImage(model = avatar, contentDescription = null, contentScale = ContentScale.Crop,
+                                                   modifier = Modifier.fillMaxSize())
+                    else Text(nombre.take(1).uppercase(), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                              color = BuddyColor.Brand)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(nombre, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = BuddyColor.Ink,
+                         maxLines = 2, modifier = Modifier.semantics { heading() })
+                    subtitleLine(state.user)?.let { Text(it, style = BuddyType.Caption1, color = BuddyColor.InkMuted) }
+                    // Seguir: no en el propio perfil (ese es Yo) ni para invitados.
+                    if (session?.isVerified == true) Box(Modifier.padding(top = 6.dp)) {
+                        com.buddy.app.features.community.FollowButton(travelerId)
+                    }
+                }
+            }
+            // Texto plano, sin tarjeta: en un perfil ajeno no se edita (Keyla, 20 Nov 2026).
+            state.user?.bio?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = BuddyType.Callout, color = BuddyColor.Ink, modifier = Modifier.fillMaxWidth())
             }
         }
 
-        // Sin antetítulo "PERFIL": la pantalla ya se abrió tocando una cara, así
-        // que nadie duda de qué está viendo. Etiquetarlo solo empujaba el nombre
-        // hacia abajo.
-        Text(
-            nombre,
-            style = BuddyType.Title1, color = BuddyColor.Ink, maxLines = 2,
-            modifier = Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.md),
-        )
-
-        // ── Cabecera: avatar + una línea de contexto ──
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.edge, vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-        ) {
-            Box(
-                Modifier.size(88.dp).clip(CircleShape).background(BuddyColor.SurfaceRaised),
-                contentAlignment = Alignment.Center,
-            ) {
-                val avatar = state.user?.avatarUrl ?: previewAvatarUrl
-                if (avatar != null) {
-                    AsyncImage(
-                        model = avatar, contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(88.dp).clip(CircleShape),
+        when {
+            state.isLoadingUser -> Column(Modifier.padding(horizontal = Spacing.edge), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Box(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(12.dp)).background(BuddyColor.SurfaceRaised))
+                Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)).background(BuddyColor.SurfaceRaised))
+            }
+            state.loadFailed && state.user == null -> Column(Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text("No pudimos cargar este perfil", style = BuddyType.Callout, color = BuddyColor.InkMuted)
+                Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable { scope.launch { vm.cargar(travelerId) } },
+                    contentAlignment = Alignment.Center) {
+                    Text("Reintentar", style = BuddyType.FootnoteBold, color = BuddyColor.Ink,
+                         modifier = Modifier.background(BuddyColor.Surface, RoundedCornerShape(50)).padding(horizontal = Spacing.lg, vertical = 10.dp))
+                }
+            }
+            else -> {
+                if (state.shares.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SectionHeader("Lugares que recomienda", state.shares.size)
+                    // La misma tarjeta de «Cerca de ti» en Inicio; abre el lugar, como en Yo.
+                    LazyRow(contentPadding = PaddingValues(horizontal = Spacing.edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(state.shares, key = { it.id }) { lugar ->
+                            Box(Modifier.clickable { onOpenPlace(lugar) }) {
+                                com.buddy.app.features.home.inicio.PlaceCard(card = lugar, large = false, tall = true)
+                            }
+                        }
+                    }
+                }
+                if (state.journeys.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                    SectionHeader("Publicaciones", state.journeys.size)
+                    // Estándar de publicaciones (Keyla, 1 Dic 2026): todo trip abre Publicación.
+                    ProfileTripsGrid(
+                        journeys = state.journeys, currentTrip = null, limit = null, onAdd = null, onCancelTrip = {},
+                        onOpen = { j ->
+                            val autor = j.users?.takeIf { it.fullName != null }
+                                ?: com.buddy.app.core.data.model.ApiUserRef(travelerId, state.user?.fullName ?: previewName,
+                                                                           state.user?.avatarUrl ?: previewAvatarUrl)
+                            com.buddy.app.features.community.CommunityNav.openPost(j.copy(users = autor))
+                        },
+                        onDelete = null,
+                        thumb = { TripThumb(it) },
                     )
-                } else {
-                    Icon(Icons.Filled.Person, null, Modifier.size(36.dp), tint = BuddyColor.InkMuted)
                 }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Nunca afirma un número que todavía no se conoce: mientras no
-                // se sabe, la línea se pinta atenuada con un relleno que no se
-                // lee, reservando su sitio sin decir nada.
-                val meta = metaLinea(state)
-                Text(
-                    meta ?: "3 trips · 2 stickers",
-                    style = BuddyType.Footnote, color = BuddyColor.InkMuted,
-                    modifier = if (meta == null) Modifier.alpha(0.25f) else Modifier,
-                )
-                state.user?.memberSince?.let { desde ->
-                    mesDeAlta(desde)?.let {
-                        Text("Viajando desde $it", style = BuddyType.Caption1, color = BuddyColor.InkMuted)
-                    }
+                if (state.shares.isEmpty() && state.journeys.isEmpty()) {
+                    Estado("Todavía no ha publicado nada.")
                 }
             }
         }
-
-        if (!state.user?.bio.isNullOrBlank()) {
-            Text(
-                state.user!!.bio!!,
-                style = BuddyType.Callout, color = BuddyColor.Ink,
-                modifier = Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.sm),
-            )
-        }
-
-        state.user?.buddyProfile?.takeIf { com.buddy.app.core.Features.SHOWS_BUDDY_TOOLS }?.let { bp ->
-            TarjetaDeBuddy(bp, Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.md))
-        }
-
-        if (state.stickers.isNotEmpty()) {
-            Seccion("STICKERS", state.stickers.size) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Spacing.edge),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                ) {
-                    items(state.stickers, key = { it.id }) { s ->
-                        Column(
-                            Modifier.width(72.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                Modifier.size(64.dp).clip(CircleShape).background(BuddyColor.SurfaceRaised),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (s.stickerCatalog?.imageUrl != null) {
-                                    AsyncImage(
-                                        model = s.stickerCatalog.imageUrl, contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(64.dp).clip(CircleShape),
-                                    )
-                                } else {
-                                    Icon(Icons.Filled.Star, null, Modifier.size(24.dp), tint = BuddyColor.InkMuted)
-                                }
-                            }
-                            Text(
-                                s.stickerCatalog?.name ?: "Sticker",
-                                style = BuddyType.Caption1, color = BuddyColor.Ink, maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.shares.isNotEmpty()) {
-            Seccion("LUGARES QUE RECOMIENDA", state.shares.size) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Spacing.edge),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.shares, key = { it.id }) { lugar ->
-                        Column(Modifier.width(132.dp)) {
-                            Box(
-                                Modifier.fillMaxWidth().height(96.dp)
-                                    .clip(RoundedCornerShape(Radius.sm))
-                                    .background(BuddyColor.SurfaceRaised),
-                            ) {
-                                lugar.coverUrl?.let {
-                                    AsyncImage(
-                                        model = it, contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(lugar.name, style = BuddyType.Caption1, color = BuddyColor.Ink, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.journeys.isNotEmpty()) {
-            Seccion("TRIPS", state.journeys.size) {
-                // Rejilla de 3 en columnas, sin LazyVerticalGrid: esta pantalla
-                // ya scrollea entera y anidar dos scrolls verticales no compila
-                // ni se lee bien.
-                Column(
-                    Modifier.padding(horizontal = Spacing.edge),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    state.journeys.chunked(3).forEach { fila ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            fila.forEach { journey ->
-                                CeldaDeTrip(journey, Modifier.weight(1f))
-                            }
-                            // Rellena la última fila incompleta para que las
-                            // celdas conserven su ancho en vez de estirarse.
-                            repeat(3 - fila.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-        }
-
-        val vacio = !state.isLoadingUser && state.stickers.isEmpty() &&
-            state.shares.isEmpty() && state.journeys.isEmpty()
-        if (state.loadFailed) {
-            Estado("No pudimos cargar este perfil")
-        } else if (vacio) {
-            // Un buddy recién aprobado no ha aportado nada todavía. No es un
-            // error ni un vacío que haya que disimular.
-            val pila = nombre.trim().split(" ").firstOrNull() ?: nombre
-            Estado("$pila todavía no ha compartido nada")
-        }
-
-        Spacer(Modifier.height(Spacing.xl))
+        Spacer(Modifier.height(40.dp))
     }
+}
+
+/** «Buddy en Villa Rica» o, si no es buddy, desde cuándo viaja (iOS subtitleLine). */
+private fun subtitleLine(user: ApiUser?): String? {
+    user?.buddyProfile?.let { bp -> return bp.destination?.name?.let { "Buddy en $it" } ?: "Buddy" }
+    return user?.memberSince?.let { mesDeAlta(it) }?.let { "Viaja con Buddy desde $it" }
 }
 
 /** Quién es como buddy: si está disponible, dónde y a cuánta gente ha ayudado. */

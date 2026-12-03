@@ -66,7 +66,17 @@ interface PlaceApi {
 
     @DELETE("places/products/{id}/save")
     suspend fun unsaveProduct(@Path("id") productId: String): kotlinx.serialization.json.JsonObject
+
+    /** Yo · Guardados: lugares guardados con «Guardar». */
+    @GET("places/saved")
+    suspend fun savedPlaces(@retrofit2.http.Query("limit") limit: Int = 30): com.buddy.app.core.data.model.ApiPlaceCardsResponse
+
+    /** Yo · Guardados: publicaciones guardadas en Comunidad. */
+    @GET("trips/saved")
+    suspend fun savedTrips(@retrofit2.http.Query("limit") limit: Int = 30): SavedTripsPage
 }
+
+@Serializable data class SavedTripsPage(val items: List<ApiJourney> = emptyList())
 
 @Serializable data class VisitInfoResponse(val info: VisitInfo? = null)
 
@@ -169,6 +179,9 @@ object SpotSaves {
 object SavedProducts {
     private val items = mutableStateListOf<SavedProduct>()
     var loaded by mutableStateOf(false); private set
+
+    /** Lo guardado, lo más nuevo primero (Yo · Guardados). */
+    val all: List<SavedProduct> get() = items
 
     fun isSaved(productId: String): Boolean = items.any { it.productId == productId }
 

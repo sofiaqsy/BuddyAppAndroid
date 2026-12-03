@@ -95,6 +95,8 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.pointerInput
 
 /**
  * Espejo 1:1 de YoView (iOS): header "TU PERFIL / Tu historia." + menú ⋯
@@ -103,6 +105,7 @@ import java.util.Locale
  * slots punteados y TRIPS en grid 3 col con celdas fantasma.
  * Guests ven la invitación "Tu historia viaja contigo".
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun YoScreen(
     modifier: Modifier = Modifier,
@@ -153,8 +156,6 @@ fun YoScreen(
     val signInError by sessionViewModel.error.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    var showLogoutConfirm by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
     var showBecomeBuddyConfirm by remember { mutableStateOf(false) }
     var deletePublicationTarget by remember { mutableStateOf<ApiJourney?>(null) }
     var cancelTripTarget by remember { mutableStateOf<ApiJourney?>(null) }
@@ -163,7 +164,6 @@ fun YoScreen(
     val draftTrip = remember(draftTick, com.buddy.app.features.trips.memoir.MemoirEvents.saveTick) {
         com.buddy.app.features.trips.TripDraft.withPhotos(ctxYo)
     }
-    var viewerJourney by remember { mutableStateOf<ApiJourney?>(null) }
     var showBuddyProfile by remember { mutableStateOf(false) }
 
     // "Sé buddy en mi ciudad" a pantalla completa — espejo del NavigationLink
@@ -280,29 +280,43 @@ fun YoScreen(
         }
     }
 
-    val yoScroll = rememberScrollState()
-    val screenH = with(androidx.compose.ui.platform.LocalDensity.current) {
-        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
-    Column(modifier.fillMaxSize().background(BuddyColor.Canvas).verticalScroll(yoScroll)) {
-        // ── Header editorial + menú de cuenta ──────────────────────────────
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.edge, vertical = Spacing.md),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(Modifier.weight(1f)) {
-                // Mismo encabezado que Comunidad y Conexiones (iOS "Tu perfil").
-                Text("Tu perfil", style = BuddyType.DisplayXL, color = BuddyColor.Brand,
-                     modifier = Modifier.semantics { heading() })
-            }
-            if (session?.isVerified == true) {
-                AccountMenu(
-                    onLogout = { showLogoutConfirm = true },
-                    onDelete = { showDeleteConfirm = true },
-                )
-            }
+    val shareOpener = rememberShareOpener()
+    val services = com.buddy.app.features.place.rememberPlaceServices()
+    val businesses by com.buddy.app.features.business.BusinessStore.businesses.collectAsState()
+    var profileTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("fotos") }
+    var showAllPhotos by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var editingStatus by remember { mutableStateOf(false) }
+    var deleteShareTarget by remember { mutableStateOf<com.buddy.app.core.data.model.ApiPlaceCard?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    // Seguidores y cuentas de negocio de esta persona (encabezado y «N seguidores»).
+    androidx.compose.runtime.LaunchedEffect(session?.travelerId, session?.isVerified) {
+        if (session?.isVerified == true) {
+            com.buddy.app.features.business.BusinessStore.load(context)
+            runCatching { com.buddy.app.features.community.FollowStore.load(context) }
         }
+    }
+    val currentTrip = tripsState.selectedTrip ?: draftTrip
 
+    // Yo · Tu perfil (tableros del 1-2 Dic 2026): encabezado con cuentas, Compartir y
+    // Ajustes; identidad abierta; Lugares que recomiendas; Mis fotos | Guardados.
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                viewModel.refresh()
+                if (profileTab == "guardados") SavedStore.load(services)
+                refreshing = false
+            }
+        },
+        modifier = modifier.fillMaxSize().background(BuddyColor.Lienzo),
+    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("yoScreen")) {
         if (session?.isVerified != true) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.edge, vertical = Spacing.md)) {
+                Text("Tu perfil", fontSize = 32.sp, fontWeight = com.buddy.app.features.community.Heavy, letterSpacing = (-0.8).sp,
+                     color = BuddyColor.Verde900, modifier = Modifier.semantics { heading() })
+            }
             // ── Vista anónima — "Tu historia viaja contigo" ─────────────────
             AnonymousProfileState(
                 isLoading = isSigningIn,
@@ -314,77 +328,102 @@ fun YoScreen(
                 CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp)
             }
         } else {
-            // 1 — Identidad
-            ProfileHeader(
-                state,
-                Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.lg),
-                onPickAvatar = {
-                    avatarPicker()
+            // Android aún no crea ni vincula negocios: la flecha de cuentas solo con un negocio.
+            YoHeader(
+                onAccounts = if (businesses.any { it.farmId != null }) ({ YoNav.open(YoNav.Route.Accounts) }) else null,
+                onShare = {
+                    val text = "Mira mi perfil de viajes en Buddy: ${state.user?.fullName.orEmpty()}\nhttps://www.buddyapp.biz"
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    context.startActivity(android.content.Intent.createChooser(send, "Compartir perfil"))
                 },
+                onSettings = { YoNav.open(YoNav.Route.Settings) },
             )
-            // 2 — Bio
-            BioSection(state, viewModel, Modifier.padding(horizontal = Spacing.edge))
+            Spacer(Modifier.height(Spacing.md))
+            ProfileIdentity(
+                user = state.user,
+                memberSince = memberSinceLabel(state.user?.memberSince),
+                followers = com.buddy.app.features.community.FollowStore.followers,
+                uploading = state.isUploadingAvatar,
+                topCategories = YoLogic.topCategories(state.shares),
+                onAvatar = { avatarPicker() },
+                onStatus = { editingStatus = true },
+                onEdit = { YoNav.open(YoNav.Route.EditProfile) },
+                statusEditor = if (editingStatus) ({
+                    StatusEditor(
+                        initial = state.user?.bio.orEmpty(),
+                        saving = state.isSavingBio,
+                        onCancel = { editingStatus = false },
+                        onSave = { viewModel.saveBio(it.trim()) { editingStatus = false } },
+                    )
+                }) else null,
+            )
 
-            // Mis trips: el registro y el trip en curso viven aquí (iOS, Keyla
-            // 19 Nov 2026), no en la pestaña Comunidad.
-            // La tarjeta "Mis trips" pasó a ser la primera celda de "Trips
-            // publicados" (Nuevo trip / Editar trip), como iOS (Keyla, 26 Nov 2026).
-            Spacer(Modifier.height(Spacing.xl))
-            // Sin "Perfil de Buddy" ni invitaciones a ser buddy en Yo (iOS,
-            // Keyla 20 Nov 2026: no es necesario).
-            // La colección de stickers salió del perfil (iOS igual). Los datos se
-            // siguen cargando; solo deja de mostrarse la sección.
-
-            // Visible si PUEDE aportar (necesita la entrada) o si ya aportó —
-            // a quien ya recomendó no se le esconde lo suyo aunque su
-            // verificación haya cambiado después.
-            // Cualquier viajero con sesión puede recomendar lugares (iOS, Keyla 20 Nov 2026).
+            // Cualquier viajero con sesión puede recomendar lugares (iOS, Keyla 20 Nov 2026);
+            // a quien ya recomendó no se le esconde lo suyo.
             val puedeRecomendar = session?.isVerified == true
             if (puedeRecomendar || state.shares.isNotEmpty()) {
-                LugaresQueRecomiendasSection(
+                Spacer(Modifier.height(Spacing.xl))
+                RecommendationsSection(
                     shares = state.shares,
-                    puedeRecomendar = puedeRecomendar,
+                    canRecommend = puedeRecomendar,
+                    openingId = shareOpener.openingId,
                     // Una sola pantalla: lugar, fotos y comentario (iOS, 28 Nov 2026).
-                    onAdd = { tripsViewModel.openRecomendarForm() },
-                    // Abre el mapa en Fotos con "Añadir foto", como iOS (Keyla, 27 Nov 2026).
-                    onOpenPlace = onRecommendPlace,
+                    onRecommend = { tripsViewModel.openRecomendarForm() },
+                    // Abre su Publicación directo (Keyla, 2 Dic 2026); sin publicación, la ficha.
+                    onOpen = { shareOpener.open(it, state.user, state.journeys, onRecommendPlace) },
+                    onSeeAll = { YoNav.open(YoNav.Route.Shares) },
+                    onDelete = { deleteShareTarget = it },
                 )
             }
-            Spacer(Modifier.height(Spacing.xl))
-            TripsSection(
-                state,
-                currentTrip = tripsState.selectedTrip ?: draftTrip,
-                onAddTrip = {
-                    // Sin trip en curso: directo al registro, como iOS.
-                    // "Editar trip": el editor es la pantalla del trip (Keyla, 28 Nov 2026).
-                    // Sin trip en curso: borrador en el teléfono, directo a la cámara;
-                    // el lugar se elige al publicar (Keyla, 28 Nov 2026).
-                    val trip = tripsState.selectedTrip ?: com.buddy.app.features.trips.TripDraft.withPhotos(ctxYo)
-                        ?: com.buddy.app.features.trips.TripDraft.currentOrNew(ctxYo)
-                    onOpenTripEditor(trip)
-                },
-                onCancelTrip = { cancelTripTarget = it },
-                onDeleteRequest = { deletePublicationTarget = it },
-                onOpenStory = { viewerJourney = it },
+
+            Spacer(Modifier.height(28.dp))
+            com.buddy.app.core.designsystem.components.SegmentedTabs(
+                options = listOf(
+                    com.buddy.app.core.designsystem.components.SegmentOption("fotos", YoLogic.photosLabel(state.journeys.size)),
+                    com.buddy.app.core.designsystem.components.SegmentOption("guardados", YoLogic.guardadosLabel(SavedStore.loaded, SavedStore.total)),
+                ),
+                selection = profileTab,
+                onSelect = { profileTab = it },
+                modifier = Modifier.padding(horizontal = Spacing.edge),
             )
+            Spacer(Modifier.height(14.dp))
+            if (profileTab == "fotos") {
+                ProfileTripsGrid(
+                    journeys = state.journeys,
+                    currentTrip = currentTrip,
+                    limit = if (showAllPhotos) null else 5,
+                    // "Editar publicación": el editor es la pantalla del trip (Keyla, 28 Nov 2026).
+                    // Sin trip en curso: borrador en el teléfono, directo a la cámara.
+                    onAdd = {
+                        val trip = tripsState.selectedTrip ?: com.buddy.app.features.trips.TripDraft.withPhotos(ctxYo)
+                            ?: com.buddy.app.features.trips.TripDraft.currentOrNew(ctxYo)
+                        onOpenTripEditor(trip)
+                    },
+                    onCancelTrip = { cancelTripTarget = it },
+                    // Estándar de publicaciones (Keyla, 3 Dic 2026): la misma Publicación que en Inicio.
+                    onOpen = { com.buddy.app.features.community.CommunityNav.openPost(withAuthor(it, state.user)) },
+                    onDelete = { deletePublicationTarget = it },
+                    thumb = { j -> TripThumb(j, preferLocal = j.id == currentTrip?.id) },
+                )
+                if (!showAllPhotos) YoLogic.seeAllPhotos(state.journeys.size)?.let { SeeAllPhotosButton(it) { showAllPhotos = true } }
+            } else {
+                GuardadosSection(onOpenTrip = { com.buddy.app.features.community.CommunityNav.openPost(it) })
+            }
         }
         Spacer(Modifier.height(100.dp))
     }
+    }
 
-    // Visor de historia — espejo de StoryViewerSheet (iOS): solo las fotos
-    viewerJourney?.let { journey ->
-        StoryViewerDialog(
-            journey = journey,
-            thumbsProvider = { viewModel.storyThumbs(it) },
-            onDismiss = { viewerJourney = null },
-            journeys = state.journeys,
-            // Si su miniatura está fuera de pantalla (más abajo de las primeras),
-            // el perfil se desplaza detrás para que al cerrar la foto vuelva a ella.
-            onShowingJourney = { j ->
-                val r = com.buddy.app.core.designsystem.components.PhotoSources.rects[j.id]
-                if (r != null && (r.top < 0f || r.bottom > screenH)) scope.launch { yoScroll.scrollBy(r.center.y - screenH / 2f) }
-            },
-        )
+    deleteShareTarget?.let { card ->
+        RecommendationDeleteDialog(card, onDismiss = { deleteShareTarget = null }) { done ->
+            scope.launch {
+                val me = state.user?.id ?: session?.travelerId
+                val ok = me != null && deleteMyRecommendation(services, card.id, me)
+                if (ok) viewModel.removeShare(card.id)
+                done(ok)
+            }
+        }
     }
 
     // "¿Eliminar esta publicación?" — misma copy que iOS
@@ -392,7 +431,7 @@ fun YoScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { cancelTripTarget = null },
             containerColor = Color.White,
-            title = { Text("¿Cancelar este trip?") },
+            title = { Text("¿Cancelar esta publicación?") },
             text = { Text("Las fotos que no publicaste se pierden.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -400,7 +439,7 @@ fun YoScreen(
                     else tripsViewModel.deleteJourney(target)
                     cancelTripTarget = null; draftTick++
                 }) {
-                    Text("Cancelar trip", color = BuddyColor.ErrorRed)
+                    Text("Cancelar publicación", color = BuddyColor.ErrorRed)
                 }
             },
             dismissButton = { TextButton(onClick = { cancelTripTarget = null }) { Text("Volver") } },
@@ -467,28 +506,7 @@ fun YoScreen(
         )
     }
 
-    // ── Diálogos — misma copy que iOS ──────────────────────────────────────
-    if (showLogoutConfirm) {
-        ConfirmDialog(
-            title = "¿Cerrar sesión?",
-            message = "Tendrás que volver a verificar tu identidad. Puedes regresar cuando quieras.",
-            confirmLabel = "Cerrar sesión",
-            onConfirm = { showLogoutConfirm = false; sessionViewModel.signOut() },
-            onDismiss = { showLogoutConfirm = false },
-        )
-    }
-    if (showDeleteConfirm) {
-        ConfirmDialog(
-            title = "¿Eliminar tu cuenta?",
-            message = "Se eliminarán todos tus datos personales. Esta acción no se puede deshacer.",
-            confirmLabel = "Eliminar mi cuenta",
-            onConfirm = {
-                showDeleteConfirm = false
-                viewModel.deleteAccount { sessionViewModel.signOut() }
-            },
-            onDismiss = { showDeleteConfirm = false },
-        )
-    }
+    // Cerrar sesión y eliminar la cuenta viven en Ajustes (YoOverlays).
     if (showBecomeBuddyConfirm) {
         AlertDialog(
             onDismissRequest = { showBecomeBuddyConfirm = false },
@@ -1225,6 +1243,153 @@ private fun MyTripsEntryCard(onOpen: () -> Unit, modifier: Modifier = Modifier) 
         }
         Box(Modifier.size(32.dp).background(BuddyColor.SageTint, CircleShape), contentAlignment = Alignment.Center) {
             Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.Brand, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+// ── Yo · Tu perfil: piezas de la pantalla principal (1-2 Dic 2026) ───────────
+
+/** Estado en línea, debajo de la identidad (iOS bioSection). */
+@Composable
+private fun StatusEditor(initial: String, saving: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit) {
+    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initial) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        BuddyTextField(
+            value = draft, onValueChange = { draft = it },
+            placeholder = "Cuéntanos algo sobre ti…",
+            singleLine = false,
+            modifier = Modifier.fillMaxWidth().testTag("statusEditor"),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(onClick = onCancel).padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center) {
+                Text("Cancelar", fontSize = 14.sp, color = BuddyColor.InkMuted)
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.height(40.dp).clip(RoundedCornerShape(50)).background(BuddyColor.Verde900)
+                    .clickable(enabled = !saving) { onSave(draft) }.padding(horizontal = Spacing.md),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (saving) CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                else Text("Guardar", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    }
+}
+
+/**
+ * Miniatura de una publicación: la foto del post; la publicación en curso usa la
+ * primera página guardada en el teléfono (aún no está publicada).
+ */
+@Composable
+internal fun TripThumb(j: ApiJourney, preferLocal: Boolean = false) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val remote = j.pageThumbs?.firstOrNull() ?: j.coverUrl
+    var local by remember(j.id) { mutableStateOf<java.io.File?>(null) }
+    if (preferLocal || remote == null) androidx.compose.runtime.LaunchedEffect(j.id, com.buddy.app.features.trips.memoir.MemoirEvents.saveTick) {
+        local = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val per = com.buddy.app.features.trips.memoir.MemoirPersistence(ctx.applicationContext)
+            per.load(j.id).firstNotNullOfOrNull { pg -> pg.thumbnailFileName?.let { per.thumbnailFile(it, j.id) }?.takeIf { it.exists() } }
+        }
+    }
+    val model: Any? = (if (preferLocal) local ?: remote else remote ?: local) ?: j.destination?.coverUrl
+    Box(Modifier.fillMaxSize().background(BuddyColor.GroupedBg)) {
+        if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * Ajustes, Editar perfil, Cambiar de cuenta y «Ver N» encima de la app, sin barra de
+ * pestañas. Los dibuja BuddyNavHost con el mismo YoViewModel que la pestaña Yo; cada
+ * una queda compuesta debajo de la siguiente, así volver la deja como estaba.
+ */
+@Composable
+fun YoOverlays(
+    onRecommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit,
+    viewModel: YoViewModel = hiltViewModel(),
+    sessionViewModel: SessionViewModel = hiltViewModel(),
+    tripsViewModel: com.buddy.app.features.trips.TripsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsState()
+    val businesses by com.buddy.app.features.business.BusinessStore.businesses.collectAsState()
+    val services = com.buddy.app.features.place.rememberPlaceServices()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val shareOpener = rememberShareOpener()
+    var showLogout by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+
+    YoNav.stack.forEachIndexed { i, route ->
+        androidx.compose.runtime.key(i, route) {
+            Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).pointerInput(Unit) {}) {
+                com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { YoNav.back() }) {
+                    when (route) {
+                        YoNav.Route.Settings -> YoSettingsScreen(
+                            hasBusinesses = businesses.any { it.farmId != null },
+                            onBack = { YoNav.back() },
+                            onPersonalData = { YoNav.open(YoNav.Route.EditProfile) },
+                            onSwitchAccount = { YoNav.open(YoNav.Route.Accounts) },
+                            onLogout = { showLogout = true },
+                            onDelete = { showDelete = true },
+                        )
+                        YoNav.Route.EditProfile -> EditProfileScreen(
+                            name = state.user?.fullName.orEmpty(), bio = state.user?.bio.orEmpty(), onBack = { YoNav.back() },
+                        ) { n, b, done -> viewModel.saveProfile(n, b, done) }
+                        YoNav.Route.Accounts -> AccountSwitcherScreen(
+                            personName = state.user?.fullName ?: "Tú", personAvatar = state.user?.avatarUrl,
+                            onBack = { YoNav.back() }, onDone = { YoNav.closeAll() },
+                        )
+                        YoNav.Route.Shares -> MySharesScreen(
+                            load = { viewModel.allShares() },
+                            openingId = shareOpener.openingId,
+                            canDelete = state.user != null,
+                            onBack = { YoNav.back() },
+                            onOpen = { shareOpener.open(it, state.user, state.journeys, onRecommendPlace) },
+                            // El formulario de recomendar vive en la pestaña Yo: se vuelve a ella.
+                            onRecommend = { YoNav.closeAll(); tripsViewModel.openRecomendarForm() },
+                            onDelete = { card, done ->
+                                scope.launch {
+                                    val me = state.user?.id
+                                    val ok = me != null && deleteMyRecommendation(services, card.id, me)
+                                    if (ok) viewModel.removeShare(card.id)
+                                    done(ok)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Diálogos de Ajustes — misma copy que iOS ──────────────────────────────
+    if (showLogout) {
+        ConfirmDialog(
+            title = "¿Cerrar sesión?",
+            message = "Tendrás que volver a verificar tu identidad. Puedes regresar cuando quieras.",
+            confirmLabel = "Cerrar sesión",
+            onConfirm = { showLogout = false; YoNav.closeAll(); sessionViewModel.signOut() },
+            onDismiss = { showLogout = false },
+        )
+    }
+    if (showDelete) {
+        ConfirmDialog(
+            title = "¿Eliminar tu cuenta?",
+            message = "Se eliminarán todos tus datos personales. Esta acción no se puede deshacer.",
+            confirmLabel = "Eliminar cuenta permanentemente",
+            onConfirm = {
+                showDelete = false
+                viewModel.deleteAccount { YoNav.closeAll(); sessionViewModel.signOut() }
+            },
+            onDismiss = { showDelete = false },
+        )
+    }
+    if (state.isDeletingAccount) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).pointerInput(Unit) {}, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                Text("Eliminando cuenta…", fontSize = 16.sp, color = Color.White)
+            }
         }
     }
 }
