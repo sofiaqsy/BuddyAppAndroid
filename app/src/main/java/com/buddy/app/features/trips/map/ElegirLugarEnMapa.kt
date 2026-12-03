@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +67,7 @@ import com.buddy.app.features.home.data.ApiNearbySpot
 import com.buddy.app.features.home.data.ApiSpotCategoryRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
@@ -106,12 +108,14 @@ fun ElegirLugarEnMapa(
     onBack: () -> Unit,
     onPickSpot: (ApiNearbySpot) -> Unit,
     onProposeAt: (nombre: String, categoriaId: String?, lat: Double, lng: Double) -> Unit,
-    /** Título de la barra (iOS: "Compartir un lugar" / "Agregar ubicación"). */
-    title: String = "Compartir un lugar",
+    /** Título de la barra (iOS: "Recomendar un lugar" / "Agregar ubicación"). */
+    title: String = "Recomendar un lugar",
     /** Ubicación del negocio: el nombre es el del negocio y el botón dice "Guardar ubicación". */
     fixedName: String? = null,
     /** Texto del botón para un punto nuevo (Agregar ubicación en 2 pasos: "Siguiente"). */
     proposeTitle: String? = null,
+    /** Rótulo sobre el nombre de un punto nuevo (Recomendar: "¿NO ESTÁ EN BUDDY? SUGIÉRELO"). */
+    newEyebrow: String = "NUEVO LUGAR",
     viewModel: TripMapViewModel = hiltViewModel(),
 ) {
     val scope = rememberCoroutineScope()
@@ -123,6 +127,8 @@ fun ElegirLugarEnMapa(
     // Búsqueda por texto: mueve el mapa, no elige nada por sí sola.
     var consulta by remember { mutableStateOf("") }
     var resultados by remember { mutableStateOf<List<android.location.Address>>(emptyList()) }
+    /** Lugares de Buddy que coinciden: van primero (iOS, Keyla 21 Nov 2026). */
+    var buddyResultados by remember { mutableStateOf<List<ApiNearbySpot>>(emptyList()) }
     // Igual que iOS (Keyla, 25 Nov 2026): ruedita mientras busca, el buscador muestra
     // el punto elegido sin buscar, y al mover el mapa se repite la búsqueda escrita.
     var buscando by remember { mutableStateOf(false) }
@@ -135,7 +141,7 @@ fun ElegirLugarEnMapa(
         val q = consulta.trim()
         if (q.length < 2) {
             if (resultados.isNotEmpty()) android.util.Log.d(TAG, "[t+${ms()}ms] búsqueda vacía/corta — limpio resultados")
-            resultados = emptyList(); buscando = false; return@LaunchedEffect
+            resultados = emptyList(); buddyResultados = emptyList(); buscando = false; return@LaunchedEffect
         }
         buscando = true
         kotlinx.coroutines.delay(400)
@@ -143,10 +149,17 @@ fun ElegirLugarEnMapa(
         val c = mapRef?.mapCenter
         val span = mapRef?.boundingBox?.let { maxOf(it.latNorth - it.latSouth, it.lonEast - it.lonWest) } ?: 0.0
         android.util.Log.d(TAG, "[t+${ms()}ms] búsqueda \"$q\" iniciada — cerca de ${c?.let { "(${it.latitude},${it.longitude})" } ?: "ninguna parte"}")
-        val r = try {
-            withContext(Dispatchers.IO) { buscarLugar(ctxBusqueda, q, c?.latitude, c?.longitude, span) }
+        // Buddy y el geocodificador a la vez; lo de Buddy va primero y no se repite abajo.
+        val (r, enBuddy) = try {
+            kotlinx.coroutines.coroutineScope {
+                val b = async { viewModel.buscarEnBuddy(q, c?.latitude, c?.longitude) }
+                val g = withContext(Dispatchers.IO) { buscarLugar(ctxBusqueda, q, c?.latitude, c?.longitude, span) }
+                g to b.await()
+            }
         } finally { buscando = false }
-        resultados = r
+        val tomados = enBuddy.map { it.name.lowercase() }.toSet()
+        buddyResultados = enBuddy
+        resultados = r.filter { (it.featureName ?: "").lowercase() !in tomados }.take(maxOf(0, 5 - minOf(enBuddy.size, 5)))
         android.util.Log.d(TAG, "[t+${ms()}ms] búsqueda \"$q\" → ${r.size} resultado(s) en ${android.os.SystemClock.elapsedRealtime() - inicio}ms")
         r.forEachIndexed { i, a ->
             val km = c?.let { org.osmdroid.util.GeoPoint(it.latitude, it.longitude).distanceToAsDouble(GeoPoint(a.latitude, a.longitude)) / 1000 }
@@ -168,8 +181,21 @@ fun ElegirLugarEnMapa(
     val teclado = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var categoriaId by remember { mutableStateOf<String?>(null) }
     var tooWide by remember { mutableStateOf(false) }
+    /** Lugar elegido en la búsqueda que aún no llegó al mapa: se elige al aparecer. */
+    var pendiente by remember { mutableStateOf<String?>(null) }
+    /** Dedo sobre el mapa: solo un gesto de la persona suelta la selección (iOS byUser). */
+    var tocando by remember { mutableStateOf(false) }
+    var myLoc by remember { mutableStateOf<org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay?>(null) }
+    var conUbicacion by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     val elegido = spots.firstOrNull { it.id == selectedId }
+    // El lugar de Buddy más cercano al punto, a 35 m o menos (iOS existingNearCenter):
+    // se ofrece elegirlo en vez de crear uno repetido (Keyla, 1 Dic 2026).
+    val cercano = if (fixedName != null) null else centro?.let { c ->
+        spots.map { it to c.distanceToAsDouble(GeoPoint(it.lat, it.lng)) }
+            .filter { it.second <= 35.0 }.minByOrNull { it.second }?.first
+    }
     val insetInferior = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val insetSuperior = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -184,7 +210,7 @@ fun ElegirLugarEnMapa(
         mapRef?.controller?.apply { setZoom(17.0); setCenter(GeoPoint(initialLat, initialLng)) }
         centro = GeoPoint(initialLat, initialLng)
     }
-    DisposableEffect(Unit) { onDispose { android.util.Log.d(TAG, "cerrado"); mapRef?.onDetach() } }
+    DisposableEffect(Unit) { onDispose { android.util.Log.d(TAG, "cerrado"); myLoc?.disableMyLocation(); mapRef?.onDetach() } }
     // Dentro de un Dialog la ventana se desplazaba con el teclado y escondía la barra:
     // el panel ya sube solo (imePadding), así que la ventana no se mueve.
     val vista = androidx.compose.ui.platform.LocalView.current
@@ -203,7 +229,7 @@ fun ElegirLugarEnMapa(
         direccion = texto ?: "Sin dirección"
         // Al soltar el mapa el buscador muestra el punto elegido (sin buscar).
         if (!buscadorActivo && texto != null && texto != consulta) {
-            autoRelleno = true; consulta = texto; resultados = emptyList()
+            autoRelleno = true; consulta = texto; resultados = emptyList(); buddyResultados = emptyList()
         }
         val ahora = android.os.SystemClock.elapsedRealtime()
         android.util.Log.d(TAG, "[t+${ms()}ms] dirección=${texto ?: "null"} — geocoder ${ahora - inicio}ms" +
@@ -230,10 +256,23 @@ fun ElegirLugarEnMapa(
                         controller.setCenter(GeoPoint(20.0, 0.0))
                     }
                     mapRef = this
+                    // Punto azul y «Mi ubicación» con la ubicación de AHORA (iOS LocationService).
+                    val provider = org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider(ctx).apply {
+                        addLocationSource(android.location.LocationManager.NETWORK_PROVIDER)
+                    }
+                    val dot = puntoAzul(ctx.resources.displayMetrics.density)
+                    myLoc = org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay(provider, this).apply {
+                        setPersonIcon(dot); setDirectionIcon(dot)
+                        setPersonAnchor(0.5f, 0.5f); setDirectionAnchor(0.5f, 0.5f)
+                        isDrawAccuracyEnabled = false
+                        enableMyLocation()
+                        runOnFirstFix { post { conUbicacion = true } }
+                    }.also { overlays.add(it) }
                     // Tocar el mapa cierra el teclado (Keyla, 25 Nov 2026); el mapa sigue moviéndose.
                     setOnTouchListener { _, ev ->
-                        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                            focusManager.clearFocus(); teclado?.hide()
+                        when (ev.actionMasked) {
+                            android.view.MotionEvent.ACTION_DOWN -> { tocando = true; focusManager.clearFocus(); teclado?.hide() }
+                            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> tocando = false
                         }
                         false
                     }
@@ -267,21 +306,22 @@ fun ElegirLugarEnMapa(
                                 if (r != null) {
                                     pedido = if (r.size < 150) area else null
                                     if (r.map { it.id } != spots.map { it.id }) spots = r
+                                    // Elegido desde la búsqueda: queda seleccionado al aparecer.
+                                    pendiente?.let { p -> if (selectedId == null && r.any { it.id == p }) { selectedId = p; pendiente = null } }
                                 }
                             }
                         }
                     }
-                    // Mientras se arrastra: el pin se levanta y se suelta la selección.
+                    // Mientras se arrastra: el pin se levanta y se suelta la selección. Solo con
+                    // el dedo: un movimiento de la app (ir a un lugar, acercar) no borra lo
+                    // elegido (iOS, Keyla 2 Dic 2026).
+                    val alMover = {
+                        if (!moviendo && tocando) { moviendo = true; selectedId = null; pendiente = null }
+                    }
                     addMapListener(
                         object : MapListener {
-                            override fun onScroll(event: ScrollEvent?): Boolean {
-                                if (!moviendo) { moviendo = true; selectedId = null }
-                                return false
-                            }
-                            override fun onZoom(event: ZoomEvent?): Boolean {
-                                if (!moviendo) { moviendo = true; selectedId = null }
-                                return false
-                            }
+                            override fun onScroll(event: ScrollEvent?): Boolean { alMover(); return false }
+                            override fun onZoom(event: ZoomEvent?): Boolean { alMover(); return false }
                         },
                     )
                     // Al soltar (400 ms sin gestos): el centro pasa a ser el punto.
@@ -319,18 +359,21 @@ fun ElegirLugarEnMapa(
                         Marker(map).apply {
                             position = GeoPoint(spot.lat, spot.lng)
                             this.title = spot.name
-                            icon = pinDeLugar(map.context, spot.name, esElegido, conNombre = true)
-                            setAnchor(Marker.ANCHOR_CENTER, anclaVerticalDelPin(map.context, esElegido, conNombre = true))
+                            // La gota de Buddy; solo el elegido muestra su nombre (iOS, Keyla 2 Dic 2026).
+                            icon = pinDeLugar(map.context, spot.name, esElegido, categoria = spot.categoryName)
+                            setAnchor(Marker.ANCHOR_CENTER, anclaVerticalDelPin(map.context, esElegido))
                             infoWindow = null
                             setOnMarkerClickListener { _, _ ->
                                 if (isSubmitting) return@setOnMarkerClickListener true
                                 android.util.Log.d(TAG, "pin existente tocado ${spot.id.take(8)} \"${spot.name}\" pendiente=${spot.estaPendiente}")
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 selectedId = spot.id
                                 true
                             }
                         },
                     )
                 }
+                myLoc?.let { map.overlays.remove(it); map.overlays.add(it) }
                 map.invalidate()
             },
         )
@@ -345,17 +388,19 @@ fun ElegirLugarEnMapa(
             Box(Modifier.align(Alignment.Center).offset(y = with(densidad) { (altoBarra / 2).toDp() }).size(6.dp).clip(CircleShape).background(BuddyColor.Ink.copy(alpha = 0.25f)))
             Box(
                 Modifier.align(Alignment.Center).offset(y = with(densidad) { (altoBarra / 2).toDp() } - 8.dp - elevacion)
-                    .size(width = ancho, height = 16.dp).background(BuddyColor.Ink),
+                    .size(width = ancho, height = 16.dp).background(BuddyColor.Terracotta),
             )
             Box(
                 Modifier.align(Alignment.Center).offset(y = with(densidad) { (altoBarra / 2).toDp() } - (16 + 18).dp - elevacion)
                     .size(36.dp).shadow(4.dp, RoundedCornerShape(10.dp))
-                    .clip(RoundedCornerShape(10.dp)).background(BuddyColor.Ink),
+                    .clip(RoundedCornerShape(10.dp)).background(BuddyColor.Terracotta),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Place, contentDescription = null, tint = BuddyColor.InkInverse, modifier = Modifier.size(18.dp))
+                // Pin naranja (Keyla, 2 Dic 2026): se distingue de los lugares verdes del mapa.
+                com.buddy.app.core.designsystem.components.LocationPin(height = 18.dp, color = Color.White)
             }
-            Column(
+            // Sobre un lugar de Buddy la burbuja se oculta: el panel ya dice cuál es.
+            if (moviendo || cercano == null || fixedName != null) Column(
                 Modifier.align(Alignment.Center).offset(y = with(densidad) { (altoBarra / 2).toDp() } - (16 + 36 + 8 + 20).dp - elevacion)
                     .widthIn(max = 240.dp)
                     .shadow(4.dp, RoundedCornerShape(12.dp))
@@ -381,20 +426,10 @@ fun ElegirLugarEnMapa(
                 .height(56.dp)
                 .onGloballyPositioned { altoBarra = it.size.height },
         ) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 12.dp)
-                    .size(40.dp)
-                    .shadow(4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(BuddyColor.Surface)
-                    .clickable { android.util.Log.d(TAG, "volver"); onBack() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver",
-                     tint = BuddyColor.Brand, modifier = Modifier.size(20.dp))
-            }
+            com.buddy.app.core.designsystem.components.CircleBackButton(
+                onClick = { android.util.Log.d(TAG, "volver"); onBack() },
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
+            )
             Text(title, style = BuddyType.Headline, color = BuddyColor.Ink, modifier = Modifier.align(Alignment.Center))
         }
 
@@ -407,11 +442,13 @@ fun ElegirLugarEnMapa(
         ) {
             com.buddy.app.core.designsystem.components.MapControlButton(Icons.Filled.Add, "Acercar") { mapRef?.controller?.zoomIn() }
             com.buddy.app.core.designsystem.components.MapControlButton(Icons.Filled.Remove, "Alejar") { mapRef?.controller?.zoomOut() }
-            if (initialLat != null && initialLng != null) {
+            if (conUbicacion || (initialLat != null && initialLng != null)) {
                 com.buddy.app.core.designsystem.components.MapControlButton(
                     androidx.compose.material.icons.Icons.Filled.Navigation, "Mi ubicación", iconRotation = 45f,
                 ) {
-                    mapRef?.controller?.animateTo(GeoPoint(initialLat, initialLng), 17.0, 400L)
+                    val aqui = myLoc?.myLocation?.let { GeoPoint(it.latitude, it.longitude) }
+                        ?: if (initialLat != null && initialLng != null) GeoPoint(initialLat, initialLng) else null
+                    aqui?.let { mapRef?.controller?.animateTo(it, 17.0, 400L) }
                 }
             }
         }
@@ -465,10 +502,10 @@ fun ElegirLugarEnMapa(
                         if (consulta.isNotEmpty()) {
                             Spacer(Modifier.width(8.dp))
                             Icon(Icons.Filled.Cancel, contentDescription = "Borrar búsqueda", tint = BuddyColor.InkFaint,
-                                 modifier = Modifier.size(20.dp).clip(CircleShape).clickable { consulta = ""; resultados = emptyList() })
+                                 modifier = Modifier.size(20.dp).clip(CircleShape).clickable { consulta = ""; resultados = emptyList(); buddyResultados = emptyList() })
                         }
                     }
-                    if (resultados.isNotEmpty()) {
+                    if (resultados.isNotEmpty() || buddyResultados.isNotEmpty()) {
                         Spacer(Modifier.height(Spacing.sm))
                         Column(
                             Modifier
@@ -477,6 +514,39 @@ fun ElegirLugarEnMapa(
                                 .border(1.dp, BuddyColor.Border, RoundedCornerShape(Radius.md))
                                 .background(BuddyColor.Surface),
                         ) {
+                            buddyResultados.take(3).forEachIndexed { i, s ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val lat = s.lat; val lng = s.lng
+                                            if (lat == null || lng == null) return@clickable
+                                            android.util.Log.d(TAG, "[t+${ms()}ms] búsqueda → lugar de Buddy ${s.id.take(8)} \"${s.name}\"")
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                            focusManager.clearFocus()
+                                            consulta = ""; resultados = emptyList(); buddyResultados = emptyList()
+                                            // Elegido ya si está en el mapa; si no, al aparecer.
+                                            if (spots.any { it.id == s.id }) selectedId = s.id else pendiente = s.id
+                                            // Un poco más abajo del centro: queda a la vista sobre el panel (iOS).
+                                            mapRef?.controller?.animateTo(GeoPoint(lat - 0.004 * 0.25, lng), 17.0, 300L)
+                                        }
+                                        .padding(horizontal = Spacing.md, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    com.buddy.app.core.designsystem.components.LocationPin(height = 14.dp)
+                                    Column {
+                                        Text(s.name, style = BuddyType.FootnoteBold, color = BuddyColor.Ink, maxLines = 1,
+                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        (s.destination?.name ?: s.distanceMeters?.let { s.distanciaLabel })?.let {
+                                            Text(it, style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1,
+                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                if (i < minOf(buddyResultados.size, 3) - 1 || resultados.isNotEmpty())
+                                    androidx.compose.material3.HorizontalDivider(color = BuddyColor.Border)
+                            }
                             resultados.take(4).forEachIndexed { i, a ->
                                 val titulo = a.featureName ?: a.thoroughfare ?: a.locality ?: "Sin nombre"
                                 val sub = (0..a.maxAddressLineIndex).joinToString(", ") { a.getAddressLine(it) }
@@ -488,7 +558,7 @@ fun ElegirLugarEnMapa(
                                             mapRef?.controller?.apply { setZoom(17.0); animateTo(GeoPoint(a.latitude, a.longitude)) }
                                             selectedId = null
                                             consulta = ""
-                                            resultados = emptyList()
+                                            resultados = emptyList(); buddyResultados = emptyList()
                                             focusManager.clearFocus()
                                         }
                                         .padding(horizontal = Spacing.md, vertical = 10.dp),
@@ -509,10 +579,18 @@ fun ElegirLugarEnMapa(
                         if (elegido.estaPendiente) "LUGAR POR REVISAR" else "LUGAR EN EL MAPA",
                         style = BuddyType.Eyebrow, color = BuddyColor.InkMuted,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(elegido.name, style = BuddyType.Title3, color = BuddyColor.Ink, maxLines = 2)
-                    elegido.categoryName?.let {
-                        Text(it, style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+                    Spacer(Modifier.height(Spacing.sm))
+                    if (elegido.coverUrl != null) {
+                        // La tarjeta de Inicio, con su foto: se reconoce el lugar (iOS HomePlaceCard).
+                        com.buddy.app.features.home.inicio.PlaceCard(
+                            card = com.buddy.app.core.data.model.ApiPlaceCard(
+                                id = elegido.id, name = elegido.name, lat = elegido.lat, lng = elegido.lng,
+                                coverUrl = elegido.coverUrl,
+                            ),
+                            large = true, showsCategory = false,
+                        )
+                    } else {
+                        Text(elegido.name, style = BuddyType.Title3, color = BuddyColor.Ink, maxLines = 2)
                     }
                     Spacer(Modifier.height(Spacing.md))
                     BotonPrincipal(
@@ -521,20 +599,45 @@ fun ElegirLugarEnMapa(
                         cargando = false,
                         onClick = {
                             android.util.Log.d(TAG, "elegir lugar existente ${elegido.id.take(8)} destino=${elegido.destinationId?.take(8)}")
-                            onPickSpot(
-                                ApiNearbySpot(
-                                    id = elegido.id, name = elegido.name,
-                                    lat = elegido.lat, lng = elegido.lng,
-                                    coverUrl = elegido.coverUrl,
-                                    destinationId = elegido.destinationId,
-                                    status = elegido.status,
-                                ),
-                            )
+                            onPickSpot(elegido.comoCercano())
                         },
                     )
                 } else {
-                    if (fixedName == null) {
-                        Text("NUEVO LUGAR", style = BuddyType.Eyebrow, color = BuddyColor.InkMuted)
+                    // El punto cae sobre un lugar que ya está en Buddy: se ofrece elegirlo en vez
+                    // de crear uno repetido (iOS, Keyla 1 Dic 2026). Toda la fila se puede tocar.
+                    if (fixedName == null && !moviendo && cercano != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFFE3ECE4))
+                                .clickable(enabled = !isSubmitting, onClickLabel = "Elegir ${cercano.name}") {
+                                    android.util.Log.d(TAG, "elegir lugar cercano ${cercano.id.take(8)}")
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    onPickSpot(cercano.comoCercano())
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("yaEstaEnBuddy"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("Ya está en Buddy", fontSize = 12.sp, color = BuddyColor.InkMuted)
+                                Text(cercano.name, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                     color = BuddyColor.Verde900, maxLines = 1,
+                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            Box(
+                                Modifier.height(36.dp).clip(CircleShape).background(BuddyColor.Verde900).padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("Elegir", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                        Spacer(Modifier.height(Spacing.sm))
+                    }
+                    if (fixedName == null && newEyebrow.isNotEmpty()) {
+                        Text(newEyebrow, style = BuddyType.Eyebrow, color = BuddyColor.InkMuted)
                         Spacer(Modifier.height(Spacing.sm))
                     }
                     BuddyTextField(
@@ -622,6 +725,12 @@ private fun BotonPrincipal(texto: String, habilitado: Boolean, cargando: Boolean
 }
 
 private const val TAG = "ElegirLugarMapa"
+
+/** El lugar del mapa como opción de «Recomendar un lugar». */
+private fun ApiGuideSpot.comoCercano() = ApiNearbySpot(
+    id = id, name = name, lat = lat, lng = lng, coverUrl = coverUrl,
+    destinationId = destinationId, status = status,
+)
 
 /** "Av. de Cervantes 3" — calle y número; sin ellos, el nombre del sitio o la localidad. */
 @Suppress("DEPRECATION")

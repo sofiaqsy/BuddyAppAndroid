@@ -106,6 +106,12 @@ class TripMapViewModel @Inject constructor(
             ?.spots
             ?.also { r -> android.util.Log.d("TripMap", "en pantalla: ${r.size} lugar(es) — ${r.take(5).joinToString { it.name }}") }
 
+    /** Lugares de Buddy por nombre (places/search), los de cerca primero. */
+    suspend fun buscarEnBuddy(q: String, lat: Double?, lng: Double?): List<com.buddy.app.features.home.data.ApiNearbySpot> =
+        runCatching { homeApi.searchCuratedSpots(q, lat, lng).spots }
+            .onFailure { android.util.Log.w("TripMap", "búsqueda en Buddy falló", it) }
+            .getOrDefault(emptyList())
+
     suspend fun buddyCount(destinationId: String): Int? =
         runCatching { homeApi.placeContext(destinationId, "destination").buddies }.getOrNull()
 
@@ -1023,7 +1029,7 @@ private fun FotoAmpliada(foto: FotoDeLugar, onClose: () -> Unit) {
 }
 
 /** Punto de "tu ubicación": halo azul claro, aro blanco y centro azul (iOS). */
-private fun puntoAzul(d: Float): android.graphics.Bitmap {
+internal fun puntoAzul(d: Float): android.graphics.Bitmap {
     val size = (44 * d).toInt()
     val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)

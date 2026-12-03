@@ -1361,6 +1361,7 @@ fun YoOverlays(
                 onProposeAt = { nombre, categoriaId, lat, lng ->
                     tripsViewModel.proposeSpot(nombre, categoriaId, lat, lng)
                 },
+                enFormulario = true,
             )
         }
     }

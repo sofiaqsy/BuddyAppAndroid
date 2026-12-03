@@ -192,8 +192,9 @@ private fun SmallPinMap(card: ApiPlaceCard, modifier: Modifier) {
                 controller.setCenter(GeoPoint(lat, lng))
                 overlays.add(Marker(this).apply {
                     position = GeoPoint(lat, lng)
-                    icon = pinDeLugar(ctx, card.name, seleccionado = true, conNombre = false, categoria = card.category)
-                    setAnchor(Marker.ANCHOR_CENTER, anclaVerticalDelPin(ctx, true, conNombre = false))
+                    // Gota verde, como iOS (BusinessPageView: BuddyDropPin selected: false).
+                    icon = pinDeLugar(ctx, card.name, seleccionado = false, conNombre = false, categoria = card.category)
+                    setAnchor(Marker.ANCHOR_CENTER, anclaVerticalDelPin(ctx, false, conNombre = false))
                     infoWindow = null
                 })
                 mapRef.value = this

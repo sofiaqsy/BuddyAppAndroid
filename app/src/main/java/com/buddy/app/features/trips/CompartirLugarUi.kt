@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -98,9 +100,31 @@ fun CompartirLugarSheet(
     onPropose: (nombre: String, categoriaId: String?) -> Unit,
     /** Un lugar nuevo en el punto que el buddy marcó en el mapa. */
     onProposeAt: (nombre: String, categoriaId: String?, lat: Double, lng: Double) -> Unit,
+    /** Desde «Recomendar un lugar» (iOS onDraft): el mapa solo elige, nada se publica
+     *  aquí, y se dibuja encima del formulario, sin ventana aparte. */
+    enFormulario: Boolean = false,
 ) {
     // El mapa es una pantalla completa, no un paso más dentro de la hoja: una
     // hoja a media altura deja el mapa sin espacio para moverse.
+    if (step == ShareLugarStep.Map && enFormulario) {
+        androidx.activity.compose.BackHandler { onStep(ShareLugarStep.Choose) }
+        // pointerInput: los toques no pasan al formulario de abajo.
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+            com.buddy.app.features.trips.map.ElegirLugarEnMapa(
+                initialLat = userLat,
+                initialLng = userLng,
+                categories = categories,
+                isSubmitting = isSubmitting,
+                errorMessage = errorMessage,
+                onBack = { onStep(ShareLugarStep.Choose) },
+                onPickSpot = onPickSpot,
+                onProposeAt = onProposeAt,
+                proposeTitle = "Sugerir este lugar",
+                newEyebrow = "¿NO ESTÁ EN BUDDY? SUGIÉRELO",
+            )
+        }
+        return
+    }
     if (step == ShareLugarStep.Map) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { onStep(ShareLugarStep.Choose) },

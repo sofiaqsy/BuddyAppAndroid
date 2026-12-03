@@ -8,118 +8,114 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.material.icons.outlined.AccountBalance
 
 /**
- * Pin de un lugar recomendado — espejo de RecommendationPin (iOS).
+ * Pin de un lugar en el mapa — la gota de Buddy del rediseño (iOS BuddyDropPin,
+ * Keyla, 1 Dic 2026): gota verde con el ícono de la categoría en blanco y su
+ * semilla terracota. El elegido es una gota terracota más grande con su nombre
+ * encima. La PUNTA de la gota marca el lugar.
  *
- * POR QUÉ EL ELEGIDO ES MÁS GRANDE
+ * El nombre solo aparece en el elegido (Keyla, 2 Dic 2026): con todos los
+ * nombres puestos el mapa se tapaba.
  *
- * Con todos los pines iguales, elegir uno no se veía en el mapa: la ficha de
- * abajo cambiaba y el mapa seguía diciendo lo mismo, así que había que
- * reconstruir a ojo cuál de los puntos era el que se estaba leyendo. El tamaño
- * es la señal más barata de leer —se nota sin mirar de frente— y no gasta
- * color, que aquí ya significa otra cosa.
- *
- * El nombre solo aparece en el elegido: con las etiquetas siempre puestas, seis
- * lugares cercanos se solapan y el mapa deja de verse.
- *
- * Se dibuja a Canvas y no con un vector: el pin cambia de tamaño, de grosor de
- * borde y de contenido según el estado, y son cuatro primitivas.
+ * Se dibuja a Canvas porque osmdroid pide un Drawable; las medidas son las de
+ * [com.buddy.app.core.designsystem.components.BuddyDropPin].
  */
 fun pinDeLugar(
     contexto: Context,
     nombre: String,
     seleccionado: Boolean,
-    /** Por defecto solo el elegido lleva nombre (mapa del destino). El selector
-     *  de "Buscar en el mapa" lo pide siempre: ahí el nombre ES la pista para
-     *  saber si el lugar ya existe. */
+    /** Por defecto solo el elegido lleva su nombre. */
     conNombre: Boolean = seleccionado,
-    /** Categoría del lugar: dibuja su icono, como iOS (Keyla, 24 Nov 2026). */
+    /** Categoría del lugar: su ícono de Buddy (o el de Material si aún no tiene). */
     categoria: String? = null,
 ): Drawable {
-    val d = contexto.resources.displayMetrics.density
-    fun px(dp: Float) = dp * d
-
-    val diametro = px(if (seleccionado) 40f else 33f)
-    val borde = px(if (seleccionado) 2f else 1.25f)
-    val sombra = px(if (seleccionado) 8f else 3f)
-
+    val m = MedidasPin(contexto, seleccionado, conNombre && nombre.isNotEmpty())
+    val texto = if (m.conEtiqueta) recortar(nombre, m.letra, m.px(170f) - m.padH * 2) else null
+    val anchoCaja = texto?.let { m.letra.measureText(it) + m.padH * 2 } ?: 0f
+    // Ancho justo (no 170 dp siempre): un lienzo de más taparía los toques a los pines vecinos.
+    val ancho = maxOf(m.anchoGota, anchoCaja) + m.margen * 2
+    val bitmap = Bitmap.createBitmap(ancho.toInt(), m.alto.toInt(), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = ancho / 2f
     val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
-    val etiqueta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = px(11f)
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        color = TINTA
+
+    // Nombre arriba, en una cápsula blanca.
+    if (texto != null) {
+        val caja = RectF(cx - anchoCaja / 2f, m.margen, cx + anchoCaja / 2f, m.margen + m.altoCaja)
+        tinta.color = BLANCO
+        tinta.setShadowLayer(m.px(5f), 0f, m.px(1f), 0x241F3A2E)
+        canvas.drawRoundRect(caja, m.radioCaja, m.radioCaja, tinta)
+        tinta.clearShadowLayer()
+        m.letra.textAlign = Paint.Align.CENTER
+        val base = caja.centerY() - (m.letra.descent() + m.letra.ascent()) / 2f
+        canvas.drawText(texto, cx, base, m.letra)
     }
 
-    // El texto se recorta antes de medir el lienzo: un nombre largo estiraría el
-    // bitmap a lo ancho y el pin quedaría descentrado sobre su punto.
-    val texto = if (conNombre) recortar(nombre, etiqueta, px(if (seleccionado) 150f else 110f)) else null
-    val anchoTexto = texto?.let { etiqueta.measureText(it) } ?: 0f
-    val altoEtiqueta = if (texto != null) px(19f) else 0f
-    val separacion = if (texto != null) px(3f) else 0f
-
-    val ancho = maxOf(diametro + sombra * 2, anchoTexto + px(14f))
-    val alto = diametro + sombra * 2 + separacion + altoEtiqueta
-    val bitmap = Bitmap.createBitmap(ancho.toInt(), alto.toInt(), Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    val cx = ancho / 2f
-    val cy = sombra + diametro / 2f
-    val radio = diametro / 2f - borde / 2f
-
-    // Círculo blanco con aro de color: el mismo pin del catálogo de iOS. El
-    // blanco lo despega del mapa, que aquí es claro y con mucho detalle.
-    tinta.setShadowLayer(sombra, 0f, px(1.5f), 0x30000000)
-    tinta.color = BLANCO
-    tinta.style = Paint.Style.FILL
-    canvas.drawCircle(cx, cy, radio, tinta)
+    // La gota (retícula 48 × 56 del diseño).
+    val arriba = m.arribaGota
+    val izq = cx - m.anchoGota / 2f
+    val e = m.anchoGota / 48f
+    val gota = android.graphics.Path().apply {
+        moveTo(izq + 24 * e, arriba + 54 * e)
+        cubicTo(izq + 24 * e, arriba + 54 * e, izq + 42 * e, arriba + 38.5f * e, izq + 42 * e, arriba + 24 * e)
+        arcTo(RectF(izq + 6 * e, arriba + 6 * e, izq + 42 * e, arriba + 42 * e), 0f, -180f, false)
+        cubicTo(izq + 6 * e, arriba + 38.5f * e, izq + 24 * e, arriba + 54 * e, izq + 24 * e, arriba + 54 * e)
+        close()
+    }
+    tinta.color = if (seleccionado) TERRACOTA else BOSQUE
+    tinta.setShadowLayer(m.px(3f), 0f, m.px(1.5f), 0x4012241B)
+    canvas.drawPath(gota, tinta)
     tinta.clearShadowLayer()
 
-    // Elegido: aro terracota grueso, como iOS. Los demás: aro tenue.
-    tinta.color = if (seleccionado) TERRACOTA else BORDE_TENUE
-    tinta.style = Paint.Style.STROKE
-    tinta.strokeWidth = if (seleccionado) px(3f) else borde
-    canvas.drawCircle(cx, cy, radio, tinta)
-
-    // Icono de la categoría (los mismos de Inicio). Sin categoría, un punto.
-    if (categoria != null) {
-        dibujarIcono(canvas, com.buddy.app.features.home.inicio.categoryIcon(categoria),
-            cx, cy, px(if (seleccionado) 20f else 17f), BOSQUE)
+    // Ícono en blanco, sin el relleno al 16 %; la semilla en terracota (verde en el elegido).
+    val lado = m.anchoGota * 0.5f
+    val top = arriba + m.anchoGota * 0.25f
+    val icono = categoria?.let { com.buddy.app.core.designsystem.CategoryIcons.buddyIcon(it) }
+    if (icono != null) {
+        fun capa(id: Int?, color: Int) {
+            val d = id?.let { androidx.core.content.ContextCompat.getDrawable(contexto, it)?.mutate() } ?: return
+            d.setTint(color)
+            d.setBounds((cx - lado / 2f).toInt(), top.toInt(), (cx + lado / 2f).toInt(), (top + lado).toInt())
+            d.draw(canvas)
+        }
+        capa(icono.line, BLANCO)
+        capa(icono.seed, if (seleccionado) BOSQUE else TERRACOTA_CLARO)
     } else {
-        tinta.color = ACENTO
-        tinta.style = Paint.Style.FILL
-        canvas.drawCircle(cx, cy, px(if (seleccionado) 5.5f else 4.5f), tinta)
-    }
-
-    if (texto != null) {
-        val arriba = cy + diametro / 2f + separacion
-        val cápsula = RectF(
-            cx - anchoTexto / 2f - px(7f), arriba,
-            cx + anchoTexto / 2f + px(7f), arriba + altoEtiqueta,
-        )
-        tinta.color = BLANCO
-        tinta.style = Paint.Style.FILL   // venía en STROKE del aro: la etiqueta salía hueca
-        tinta.setShadowLayer(px(3f), 0f, px(1f), 0x28000000)
-        canvas.drawRoundRect(cápsula, altoEtiqueta / 2f, altoEtiqueta / 2f, tinta)
-        tinta.clearShadowLayer()
-
-        etiqueta.textAlign = Paint.Align.CENTER
-        val base = cápsula.centerY() - (etiqueta.descent() + etiqueta.ascent()) / 2f
-        canvas.drawText(texto, cx, base, etiqueta)
+        // Sin dibujo propio: el de Material; sin categoría, el edificio (iOS building.columns).
+        val material = categoria?.let { com.buddy.app.core.designsystem.CategoryIcons.material(it) }
+            ?: androidx.compose.material.icons.Icons.Outlined.AccountBalance
+        dibujarIcono(canvas, material, cx, top + lado / 2f, m.anchoGota * 0.4f, BLANCO)
     }
 
     return BitmapDrawable(contexto.resources, bitmap)
 }
 
-/** Dónde cae el punto real dentro del bitmap: el centro del círculo, no el del
- *  lienzo — con etiqueta debajo, anclar al centro dejaría el pin flotando por
- *  encima de su propia coordenada. */
+/** Dónde cae el lugar dentro del bitmap: la punta de la gota (iOS anchor .bottom). */
 fun anclaVerticalDelPin(contexto: Context, seleccionado: Boolean, conNombre: Boolean = seleccionado): Float {
-    val d = contexto.resources.displayMetrics.density
-    val diametro = (if (seleccionado) 40f else 33f) * d
-    val sombra = (if (seleccionado) 8f else 3f) * d
-    val alto = if (conNombre) diametro + sombra * 2 + 3f * d + 19f * d else diametro + sombra * 2
-    return (sombra + diametro / 2f) / alto
+    val m = MedidasPin(contexto, seleccionado, conNombre)
+    return (m.arribaGota + 54f * m.anchoGota / 48f) / m.alto
+}
+
+/** Medidas compartidas por el dibujo y el ancla, para que la punta caiga en su punto. */
+private class MedidasPin(contexto: Context, seleccionado: Boolean, val conEtiqueta: Boolean) {
+    private val d = contexto.resources.displayMetrics.density
+    fun px(dp: Float) = dp * d
+    val letra = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = (if (seleccionado) 13f else 11f) * d * contexto.resources.configuration.fontScale
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        color = BOSQUE
+    }
+    val padH = px(if (seleccionado) 12f else 8f)
+    private val padV = px(if (seleccionado) 7f else 4f)
+    val radioCaja = px(if (seleccionado) 12f else 9f)
+    val altoCaja = if (conEtiqueta) letra.fontMetrics.let { it.descent - it.ascent } + padV * 2 else 0f
+    val anchoGota = px(if (seleccionado) 54f else 40f)
+    /** Aire para la sombra alrededor del dibujo. */
+    val margen = px(6f)
+    val arribaGota = margen + altoCaja + if (conEtiqueta) px(6f) else 0f
+    val alto = arribaGota + anchoGota * 56f / 48f + margen
 }
 
 private fun recortar(texto: String, pintura: Paint, maxAncho: Float): String {
@@ -130,8 +126,9 @@ private fun recortar(texto: String, pintura: Paint, maxAncho: Float): String {
 }
 
 private const val BLANCO = 0xFFFFFFFF.toInt()
-private const val TERRACOTA = 0xFFC87950.toInt()
-private const val BOSQUE = 0xFF2F4A3E.toInt()
+private const val TERRACOTA = 0xFFC4683F.toInt()      // BuddyColor.Terracotta
+private const val TERRACOTA_CLARO = 0xFFE08A62.toInt() // BuddyColor.Terracota300
+private const val BOSQUE = 0xFF1F3A2E.toInt()          // BuddyColor.Verde900
 private const val BORDE_TENUE = 0x22000000
 private const val TINTA = 0xFF2B1C18.toInt()
 private const val ACENTO = 0xFF6F9885.toInt()
