@@ -50,7 +50,7 @@ class TouristPlaceJourneysTest {
     /** Las capas son de toda la app (objetos): una abierta taparía la prueba siguiente. */
     @After fun closeLayers() {
         rule.runOnUiThread {
-            CommunityNav.closePost(); PlaceNav.closeTourist()
+            CommunityNav.closePost(); PlaceNav.closeAll()
             com.buddy.app.features.home.inicio.InicioNav.closeListado(); com.buddy.app.features.home.inicio.InicioNav.closeBuscar()
         }
     }

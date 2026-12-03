@@ -99,6 +99,7 @@ class SessionViewModel @Inject constructor(
             // Búsquedas recientes y lugares guardados también son de esta persona.
             com.buddy.app.features.home.inicio.RecentSearches.clear(appContext)
             com.buddy.app.features.place.SpotSaves.clear()
+            com.buddy.app.features.place.SavedProducts.clear()
 
             authRepo.signOut()
             travelerRepo.ensureSession()   // vuelve a guest silencioso, como iOS

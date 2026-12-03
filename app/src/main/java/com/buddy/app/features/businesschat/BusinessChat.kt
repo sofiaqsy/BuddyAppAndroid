@@ -115,7 +115,22 @@ data class BusinessChatTarget(
     val spotId: String? = null,
     val conversationId: String? = null,
     val card: BizCard? = null,
-)
+    /** Cabecera del chat (tablero «Conexiones · Chat», 1 Dic 2026). */
+    val photoUrl: String? = null,
+    val category: String? = null,
+    /** Texto listo en el cuadro de escribir (detalle de producto o pedir reserva, 2 Dic 2026). */
+    val draft: String? = null,
+    /** true = el texto se envía solo al abrir (pedir reserva, hasta tener reservas). */
+    val autoSend: Boolean = false,
+) {
+    /** Lo que dice la tarjeta encima del título (iOS cardView). */
+    fun cardLabel(kind: String): String = when {
+        kind != "product" -> "Consulta sobre este lugar"
+        draft == null -> "Pregunta sobre este producto"
+        autoSend -> "Tu solicitud"
+        else -> "Tu pedido"
+    }
+}
 
 /** Motivos que acepta el servidor (iOS APIClient.bizReportReasons). */
 val BizReportReasons = listOf(
@@ -151,6 +166,8 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
         val error: String? = null,
         val notice: String? = null,
         val travelerId: String? = null,
+        /** Texto para el cuadro de escribir; la pantalla lo toma una vez. */
+        val draft: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -169,6 +186,10 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
                 reload()
                 // Si ya se mandó una tarjeta igual, no se repite.
                 _state.update { s -> if (s.messages.any { it.card == s.pendingCard }) s.copy(pendingCard = null) else s }
+                // Pedir reserva envía su mensaje sola; «Pedir por chat» lo deja listo para revisar.
+                target.draft?.takeIf { it.isNotBlank() }?.let { d ->
+                    if (target.autoSend && !_state.value.blocked) sendNow(d) else _state.update { it.copy(draft = d) }
+                }
                 startPolling()
             } catch (e: Throwable) {
                 _state.update { it.copy(error = serverMessage(e, "No pudimos abrir la conversación. Revisa tu conexión.")) }
@@ -194,6 +215,22 @@ class BusinessChatViewModel @Inject constructor(private val api: HomeApi) : View
     }
 
     fun removeCard() = _state.update { it.copy(pendingCard = null) }
+
+    /** La pantalla ya puso el borrador en el cuadro de escribir. */
+    fun draftUsed() = _state.update { it.copy(draft = null) }
+
+    /** Envío sin cuadro de escribir (pedir reserva). Un error queda a la vista y el texto en el cuadro. */
+    private suspend fun sendNow(text: String) {
+        val id = _state.value.conversationId ?: return
+        _state.update { it.copy(sending = true, error = null) }
+        try {
+            val m = api.bizSend(id, BizSendBody(text, _state.value.pendingCard))
+            _state.update { it.copy(messages = it.messages + m, pendingCard = null) }
+        } catch (e: Throwable) {
+            _state.update { it.copy(draft = text, error = serverMessage(e, "No pudimos enviar. Revisa tu conexión e intenta de nuevo.")) }
+        }
+        _state.update { it.copy(sending = false) }
+    }
 
     fun send(text: String, onSent: () -> Unit) {
         val id = _state.value.conversationId ?: return
@@ -246,6 +283,7 @@ fun BusinessChatScreen(target: BusinessChatTarget, onClose: () -> Unit, vm: Busi
     var confirmBlock by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     LaunchedEffect(s.messages.size) { if (s.messages.isNotEmpty()) list.animateScrollToItem(s.messages.lastIndex) }
+    LaunchedEffect(s.draft) { s.draft?.let { text = it; vm.draftUsed() } }
 
     Column(Modifier.fillMaxSize().background(BuddyColor.Canvas).statusBarsPadding().navigationBarsPadding().imePadding()) {
         // Barra: volver, nombre del negocio, ⋯ (reportar y bloquear)
@@ -289,7 +327,7 @@ fun BusinessChatScreen(target: BusinessChatTarget, onClose: () -> Unit, vm: Busi
                      style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center,
                      modifier = Modifier.fillMaxWidth().padding(top = 40.dp, start = 24.dp, end = 24.dp))
             }
-            items(s.messages, key = { it.id }) { m -> Bubble(m, mine = m.senderRole == s.side) }
+            items(s.messages, key = { it.id }) { m -> Bubble(m, mine = m.senderRole == s.side, label = target::cardLabel) }
         }
 
         // Escribir (o el aviso de bloqueo)
@@ -301,7 +339,7 @@ fun BusinessChatScreen(target: BusinessChatTarget, onClose: () -> Unit, vm: Busi
             } else {
                 s.pendingCard?.let { c ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CardView(c)
+                        CardView(c, target.cardLabel(c.kind))
                         Box(Modifier.size(36.dp).clip(CircleShape).background(BuddyColor.SageTint).clickable { vm.removeCard() }
                             .semantics { contentDescription = "Quitar tarjeta" }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Close, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(16.dp))
@@ -340,10 +378,10 @@ fun BusinessChatScreen(target: BusinessChatTarget, onClose: () -> Unit, vm: Busi
 }
 
 @Composable
-private fun Bubble(m: BizMessage, mine: Boolean) {
+private fun Bubble(m: BizMessage, mine: Boolean, label: (String) -> String) {
     Column(Modifier.fillMaxWidth().padding(start = if (mine) 48.dp else 0.dp, end = if (mine) 0.dp else 48.dp),
            horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        m.card?.let { CardView(it) }
+        m.card?.let { CardView(it, label(it.kind)) }
         Text(m.body, style = BuddyType.Body, color = if (mine) BuddyColor.InkInverse else BuddyColor.Ink,
              modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) BuddyColor.Brand else BuddyColor.Surface)
                  .padding(horizontal = 14.dp, vertical = 10.dp))
@@ -352,7 +390,7 @@ private fun Bubble(m: BizMessage, mine: Boolean) {
 
 /** La tarjeta del lugar o del producto por el que se pregunta. */
 @Composable
-fun CardView(c: BizCard) {
+fun CardView(c: BizCard, label: String = BusinessChatTarget("").cardLabel(c.kind)) {
     // Toda la tarjeta abre la foto a pantalla completa con nombre y precio,
     // el mismo visor de los productos (Keyla, 25 Nov 2026).
     var viewer by remember { mutableStateOf(false) }
@@ -381,8 +419,7 @@ fun CardView(c: BizCard) {
             else Icon(if (c.kind == "product") Icons.Outlined.ShoppingBag else Icons.Outlined.Storefront, null, tint = BuddyColor.Brand)
         }
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(if (c.kind == "product") "Pregunta sobre este producto" else "Consulta sobre este lugar",
-                 style = BuddyType.Caption1, color = BuddyColor.InkMuted)
+            Text(label, style = BuddyType.Caption1, color = BuddyColor.InkMuted)
             Text(c.title, style = BuddyType.FootnoteBold, color = BuddyColor.Ink, maxLines = 2)
             listOfNotNull(c.subtitle, c.price).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = BuddyType.Caption1, color = BuddyColor.Brand)

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import com.buddy.app.core.designsystem.BuddyColor
@@ -138,14 +139,11 @@ fun BuddyRoot() {
     val tripsVm: com.buddy.app.features.trips.TripsViewModel =
         androidx.hilt.navigation.compose.hiltViewModel()
 
-    // Abre un lugar desde Inicio, Buscar, Listado y «Cerca de aquí» (iOS PlaceDestination):
-    // miradores, naturaleza y plaza → su ficha turística; los negocios, el mapa de su
-    // destino con ese lugar elegido (su ficha propia llega en el paso 8).
-    val abrirLugar: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
+    // El mapa del destino de un lugar con ese lugar elegido (el panel de siempre). Lo usan la
+    // ciudad (comunidad viva) y el dueño que quiere editar su negocio.
+    val abrirMapa: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
         val destId = card.destinationId
-        if (com.buddy.app.features.place.TouristPlaceLogic.isTourist(card)) {
-            com.buddy.app.features.place.PlaceNav.openTourist(card)
-        } else if (destId != null) {
+        if (destId != null) {
             // Tocar un LUGAR abre el mapa con ese lugar ya elegido;
             // tocar una ciudad (comunidad viva) abre el destino
             // entero. Se distinguen por el id: la ciudad viaja como
@@ -169,6 +167,13 @@ fun BuddyRoot() {
             )
         }
     }
+    // Abre un lugar desde Inicio, Buscar, Listado y «Cerca de aquí» (iOS PlaceDestination):
+    // miradores, naturaleza y plaza → su ficha turística; los negocios → su ficha propia
+    // (2 Dic 2026). Las dos se abren encima y volver regresa a donde estabas.
+    val abrirLugar: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
+        if (card.destinationId != null && card.id == card.destinationId) abrirMapa(card)
+        else com.buddy.app.features.place.PlaceNav.openPlace(card)
+    }
 
     // Íconos claros en la barra de estado sobre el encabezado verde de Inicio (iOS).
     val vistaRaiz = androidx.compose.ui.platform.LocalView.current
@@ -178,7 +183,7 @@ fun BuddyRoot() {
         openChatId == null && !misTripsOpen && perfilAbierto == null &&
         com.buddy.app.features.community.CommunityNav.post == null && com.buddy.app.features.community.CommunityNav.city == null &&
         com.buddy.app.features.home.inicio.InicioNav.buscar == null && com.buddy.app.features.home.inicio.InicioNav.listado == null &&
-        com.buddy.app.features.place.PlaceNav.tourist == null && com.buddy.app.features.place.PlaceNav.community == null
+        !com.buddy.app.features.place.PlaceNav.isOpen
     androidx.compose.runtime.SideEffect {
         (vistaRaiz.context as? android.app.Activity)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, vistaRaiz).isAppearanceLightStatusBars = !inicioVerde && !sistemaOscuro
@@ -527,12 +532,8 @@ fun BuddyRoot() {
                     com.buddy.app.features.home.inicio.ListadoScreen(
                         route = route,
                         onClose = { nav.closeListado() },
-                        // Un negocio cierra el listado y abre su panel; un lugar turístico abre su
-                        // ficha encima y volver regresa al listado (iOS).
-                        onOpenPlace = { card ->
-                            if (!com.buddy.app.features.place.TouristPlaceLogic.isTourist(card)) nav.closeListado()
-                            abrirLugar(card)
-                        },
+                        // La ficha del lugar se abre encima y volver regresa al listado (iOS).
+                        onOpenPlace = abrirLugar,
                         onOpenSearch = { nav.searchFromListado() },
                     )
                 }
@@ -549,45 +550,51 @@ fun BuddyRoot() {
                     route = route,
                     onClose = { nav.closeBuscar() },
                     onOpenCategory = { cat -> nav.openListado(cat, route.businesses, route.all) },
-                    onOpenPlace = { card ->
-                        if (!com.buddy.app.features.place.TouristPlaceLogic.isTourist(card)) nav.closeBuscar()
-                        abrirLugar(card)
-                    },
-                    onOpenProduct = { t ->
-                        nav.closeBuscar()
-                        com.buddy.app.features.trips.map.ProductFocus.set(t.card.id, t.product.id, t.pres?.id)
-                        abrirLugar(t.card)
-                    },
+                    // Lugares y productos se abren encima; volver regresa a la búsqueda (iOS).
+                    onOpenPlace = abrirLugar,
+                    onOpenProduct = { t -> com.buddy.app.features.place.PlaceNav.openProduct(t.card, t.product, t.pres?.id) },
                 )
             }
         }
         }
     }
 
-    // Lugar turístico · Ficha completa y su «Ver N» (iOS TouristPlaceView y PlaceCommunityView):
-    // encima de Inicio, Buscar y Listado; la Publicación que abre una foto va encima de ella.
-    com.buddy.app.features.place.PlaceNav.tourist?.let { card ->
+    // Páginas de lugares apiladas como la navegación de iOS (ficha turística o del negocio,
+    // «Ver N», producto, pedir reserva, chat con el negocio): encima de Inicio, Buscar y
+    // Listado; la Publicación que abre una foto va encima de ellas. Volver quita la de arriba.
+    androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides fixReal) {
         val place = com.buddy.app.features.place.PlaceNav
-        androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides fixReal) {
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).pointerInput(Unit) {}) {
-            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { place.closeTourist() }) {
-                androidx.compose.runtime.key(card.id) {
-                    com.buddy.app.features.place.TouristPlaceScreen(
-                        card = card,
-                        onClose = { place.closeTourist() },
-                        // «Cerca de aquí»: el negocio abre su panel; al volver, otra vez esta ficha.
-                        onOpenPlace = abrirLugar,
-                    )
+        place.stack.forEachIndexed { i, screen ->
+            androidx.compose.runtime.key(i, screen) {
+                val fondo = when (screen) {
+                    is com.buddy.app.features.place.PlaceNav.Screen.Tourist -> androidx.compose.ui.graphics.Color.White
+                    is com.buddy.app.features.place.PlaceNav.Screen.Chat -> BuddyColor.Canvas
+                    else -> BuddyColor.Lienzo
                 }
-            }
-        }
-        }
-    }
-    com.buddy.app.features.place.PlaceNav.community?.let { route ->
-        val place = com.buddy.app.features.place.PlaceNav
-        Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).pointerInput(Unit) {}) {
-            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { place.closeCommunity() }) {
-                com.buddy.app.features.place.PlaceCommunityScreen(route = route, onClose = { place.closeCommunity() })
+                // Las de abajo siguen armadas (volver las deja como estaban), pero TalkBack solo lee la de arriba.
+                val tapada = i < place.stack.lastIndex
+                Box(Modifier.fillMaxSize().background(fondo).pointerInput(Unit) {}
+                        .then(if (tapada) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { place.back() }) {
+                        when (screen) {
+                            is com.buddy.app.features.place.PlaceNav.Screen.Tourist ->
+                                com.buddy.app.features.place.TouristPlaceScreen(card = screen.card, onClose = { place.back() }, onOpenPlace = abrirLugar)
+                            is com.buddy.app.features.place.PlaceNav.Screen.Business ->
+                                // El dueño edita en el panel de siempre, en el mapa; al cerrarlo vuelve aquí.
+                                com.buddy.app.features.place.BusinessPageScreen(card = screen.card, onClose = { place.back() }, onEdit = abrirMapa)
+                            is com.buddy.app.features.place.PlaceNav.Screen.Products ->
+                                com.buddy.app.features.place.BusinessProductsScreen(card = screen.card, onClose = { place.back() })
+                            is com.buddy.app.features.place.PlaceNav.Screen.Product ->
+                                com.buddy.app.features.place.ProductDetailScreen(route = screen.route, onClose = { place.back() })
+                            is com.buddy.app.features.place.PlaceNav.Screen.Reserve ->
+                                com.buddy.app.features.place.ServiceReserveScreen(route = screen.route, onClose = { place.back() })
+                            is com.buddy.app.features.place.PlaceNav.Screen.Chat ->
+                                com.buddy.app.features.businesschat.BusinessChatScreen(target = screen.target, onClose = { place.back() })
+                            is com.buddy.app.features.place.PlaceNav.Screen.Community ->
+                                com.buddy.app.features.place.PlaceCommunityScreen(route = screen.route, onClose = { place.back() })
+                        }
+                    }
+                }
             }
         }
     }

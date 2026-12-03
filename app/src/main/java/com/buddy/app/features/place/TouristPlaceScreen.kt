@@ -230,19 +230,6 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
     }
 }
 
-/** Círculo blanco de 44 dp en un área de 48, como el botón de volver. */
-@Composable
-private fun CircleAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(modifier.size(48.dp).pressable(onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(44.dp)
-                .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.10f))
-                .background(Color.White.copy(alpha = 0.94f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { content() }
-    }
-}
-
 @Composable
 private fun TitleBlock(card: ApiPlaceCard, visit: VisitInfo?) {
     val ctx = LocalContext.current

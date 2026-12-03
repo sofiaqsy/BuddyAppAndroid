@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +14,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.data.model.ApiUserRef
+import com.buddy.app.core.data.model.FincasProduct
+import com.buddy.app.features.businesschat.BusinessChatTarget
 import com.buddy.app.features.business.BusinessApi
 import com.buddy.app.features.business.DayHours
 import com.buddy.app.features.community.TripReactionsEntryPoint
@@ -31,6 +34,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.Retrofit
+import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PUT
@@ -52,6 +56,16 @@ interface PlaceApi {
 
     @DELETE("integrations/fincas/spots/{id}/save")
     suspend fun unsaveSpot(@Path("id") spotId: String): SpotSaveAnswer
+
+    /** Productos guardados (Yo · Guardados): una copia corta, sin llamar a fincas. */
+    @GET("places/saved-products")
+    suspend fun savedProducts(): SavedProductsPage
+
+    @PUT("places/products/{id}/save")
+    suspend fun saveProduct(@Path("id") productId: String, @Body body: SaveProductBody): kotlinx.serialization.json.JsonObject
+
+    @DELETE("places/products/{id}/save")
+    suspend fun unsaveProduct(@Path("id") productId: String): kotlinx.serialization.json.JsonObject
 }
 
 @Serializable data class VisitInfoResponse(val info: VisitInfo? = null)
@@ -78,6 +92,22 @@ data class VisitInfo(
 @Serializable data class VisitStep(val title: String, val detail: String? = null)
 
 @Serializable data class SpotSaveAnswer(@SerialName("saved_by_me") val savedByMe: Boolean = false)
+
+/** iOS SavedProduct: lo que guarda el servidor de un producto (nombre, precio, foto, negocio). */
+@Serializable
+data class SavedProduct(
+    val productId: String,
+    val spotId: String? = null,
+    val name: String,
+    val price: String? = null,
+    val imageUrl: String? = null,
+    val businessName: String? = null,
+)
+@Serializable data class SavedProductsPage(val items: List<SavedProduct> = emptyList())
+@Serializable data class SaveProductBody(
+    val spotId: String? = null, val name: String, val price: String? = null,
+    val imageUrl: String? = null, val businessName: String? = null,
+)
 
 /** Los servicios que usa la ficha, con el Retrofit de la app (sesión incluida). */
 class PlaceServices(retrofit: Retrofit) {
@@ -112,9 +142,10 @@ object SpotSaves {
 
     fun isSaved(spotId: String): Boolean = saved[spotId.lowercase()] ?: false
 
-    suspend fun load(services: PlaceServices, spotId: String) {
+    /** Pide la información pública del lugar; de paso, si este viajero lo guardó. */
+    suspend fun load(services: PlaceServices, spotId: String): com.buddy.app.features.business.SpotInfo? {
         val id = spotId.lowercase()
-        runCatching { services.business.spotInfo(id) }.onSuccess { saved[id] = it.savedByMe }
+        return runCatching { services.business.spotInfo(id) }.onSuccess { saved[id] = it.savedByMe }.getOrNull()
     }
 
     /** true si el servidor lo confirmó; si no, deja el estado como estaba. */
@@ -129,6 +160,37 @@ object SpotSaves {
 
     /** Al cerrar sesión: lo guardado es de otra persona. */
     fun clear() = saved.clear()
+}
+
+/**
+ * Productos guardados (iOS SavedProductsStore): el botón Guardar del detalle de producto.
+ * Cambia al instante y vuelve atrás si el servidor falla.
+ */
+object SavedProducts {
+    private val items = mutableStateListOf<SavedProduct>()
+    var loaded by mutableStateOf(false); private set
+
+    fun isSaved(productId: String): Boolean = items.any { it.productId == productId }
+
+    suspend fun load(services: PlaceServices) {
+        runCatching { services.place.savedProducts().items }.onSuccess { items.clear(); items.addAll(it); loaded = true }
+    }
+
+    /** true si el servidor lo confirmó; si no, deja la lista como estaba. */
+    suspend fun toggle(services: PlaceServices, p: SavedProduct): Boolean {
+        val was = isSaved(p.productId)
+        val before = items.toList()
+        if (was) items.removeAll { it.productId == p.productId } else items.add(0, p)
+        val ok = runCatching {
+            if (was) services.place.unsaveProduct(p.productId)
+            else services.place.saveProduct(p.productId, SaveProductBody(p.spotId, p.name, p.price, p.imageUrl, p.businessName))
+        }.isSuccess
+        if (!ok) { items.clear(); items.addAll(before) }
+        return ok
+    }
+
+    /** Al cerrar sesión: lo guardado es de otra persona. */
+    fun clear() { items.clear(); loaded = false }
 }
 
 /**
@@ -169,23 +231,46 @@ object TravelerPhotoUpload {
 }
 
 /**
- * La ficha del lugar turístico y su «Ver N» como capas sobre la app, sin barra de
- * pestañas (iOS TouristPlaceView y PlaceCommunityView). Las dibuja BuddyNavHost.
+ * Las páginas de un lugar como capas sobre la app, sin barra de pestañas, apiladas como la
+ * navegación de iOS: ficha turística o del negocio, «Ver N», detalle de producto, pedir
+ * reserva y el chat con el negocio. Volver quita la de arriba. Las dibuja BuddyNavHost.
  */
 object PlaceNav {
     data class CommunityRoute(val spotId: String, val placeName: String, val canUpload: Boolean)
+    data class ProductRoute(val card: ApiPlaceCard, val product: FincasProduct, val presId: String? = null)
+    data class ReserveRoute(val card: ApiPlaceCard, val product: FincasProduct, val pres: FincasProduct.Presentation)
 
-    var tourist by mutableStateOf<ApiPlaceCard?>(null); private set
-    var community by mutableStateOf<CommunityRoute?>(null); private set
+    sealed interface Screen {
+        data class Tourist(val card: ApiPlaceCard) : Screen
+        data class Business(val card: ApiPlaceCard) : Screen
+        data class Products(val card: ApiPlaceCard) : Screen
+        data class Product(val route: ProductRoute) : Screen
+        data class Reserve(val route: ReserveRoute) : Screen
+        data class Chat(val target: BusinessChatTarget) : Screen
+        data class Community(val route: CommunityRoute) : Screen
+    }
 
-    /** Sube al publicar fotos de viajeros: la ficha y «Ver N» vuelven a pedir la galería. */
+    val stack = mutableStateListOf<Screen>()
+    val isOpen: Boolean get() = stack.isNotEmpty()
+
+    /** Sube al publicar fotos de viajeros: las fichas y «Ver N» vuelven a pedir la galería. */
     var galleryVersion by mutableIntStateOf(0); private set
     fun galleryChanged() { galleryVersion++ }
 
-    fun openTourist(card: ApiPlaceCard) { community = null; tourist = card }
-    fun closeTourist() { community = null; tourist = null }
-    fun openCommunity(route: CommunityRoute) { community = route }
-    fun closeCommunity() { community = null }
+    /** Un doble toque no abre la misma página dos veces. */
+    fun open(screen: Screen) { if (stack.lastOrNull() != screen) stack.add(screen) }
+    /** Miradores, naturaleza y plaza abren su ficha turística; los negocios, la suya (iOS PlaceDestination). */
+    fun openPlace(card: ApiPlaceCard) =
+        open(if (TouristPlaceLogic.isTourist(card)) Screen.Tourist(card) else Screen.Business(card))
+    fun openTourist(card: ApiPlaceCard) = open(Screen.Tourist(card))
+    fun openBusiness(card: ApiPlaceCard) = open(Screen.Business(card))
+    fun openProduct(card: ApiPlaceCard, product: FincasProduct, presId: String? = null) =
+        open(Screen.Product(ProductRoute(card, product, presId)))
+    fun openCommunity(route: CommunityRoute) = open(Screen.Community(route))
+    fun openChat(target: BusinessChatTarget) = open(Screen.Chat(target))
+
+    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    fun closeAll() = stack.clear()
 }
 
 /** La publicación de una foto de viajero, lista para la página Publicación. */

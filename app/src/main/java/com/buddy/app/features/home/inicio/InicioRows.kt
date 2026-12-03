@@ -154,9 +154,9 @@ fun InicioRows(
     val allPlaces = remember(ui.touristPlaces, local) { InicioRowsLogic.allPlaces(ui.touristPlaces, local) }
     val shortcuts = remember(ui.touristPlaces, local) { InicioRowsLogic.shortcutItems(ui.touristPlaces, local) }
     val openListado: (String?) -> Unit = { InicioNav.openListado(it, local, allPlaces) }
+    // Producto o servicio: su detalle, el mismo de Buscar y de la ficha del negocio (iOS, 2 Dic 2026).
     val openTile: (InicioRowsViewModel.LocalProductTile) -> Unit = { t ->
-        com.buddy.app.features.trips.map.ProductFocus.set(t.card.id, t.product.id, t.pres?.id)
-        onOpenPlace(t.card)
+        com.buddy.app.features.place.PlaceNav.openProduct(t.card, t.product, t.pres?.id)
     }
     val openSearch = {
         InicioNav.openBuscar(InicioNav.BuscarRoute(shortcuts, ui.touristPlaces, local,
@@ -266,7 +266,7 @@ fun InicioRows(
                         androidx.compose.runtime.key(ui.reshuffleToken) {
                             LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.Top) {
-                                items(ui.localProducts, key = { it.id }) { t -> Box(Modifier.pressable { openTile(t) }) { SourceProductCard(t) } }
+                                items(ui.localProducts, key = { it.id }) { t -> Box(Modifier.pressable { openTile(t) }.testTag("productTile")) { SourceProductCard(t) } }
                             }
                         }
                     }
@@ -392,10 +392,8 @@ private fun ProductsRow(tiles: List<InicioRowsViewModel.LocalProductTile>, token
             LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Top) {
                 items(tiles, key = { it.id }) { t ->
-                    Box(Modifier.pressable {
-                            com.buddy.app.features.trips.map.ProductFocus.set(t.card.id, t.product.id, t.pres?.id)
-                            onOpen(t)
-                        }.semantics { contentDescription = "${t.product.name}, abre ${t.card.name}" }) {
+                    Box(Modifier.pressable { onOpen(t) }
+                            .semantics { contentDescription = "${t.product.name}, de ${t.card.name}" }) {
                         com.buddy.app.features.trips.map.ProductCardFace(t.product, t.pres)
                     }
                 }

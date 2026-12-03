@@ -100,14 +100,20 @@ internal fun PlaceSectionTitle(title: String, eyebrow: String? = null, modifier:
     }
 }
 
-/** Etiquetas con borde («Qué llevar»), en varias líneas si no caben. */
+/**
+ * Etiquetas en varias líneas si no caben (iOS FlowLayoutTags): con borde sobre blanco
+ * («Qué llevar», formas de pago) o rellenas de salvia (etiquetas del negocio).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OutlineTags(tags: List<String>) {
+internal fun OutlineTags(tags: List<String>, filled: Boolean = false) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tags.forEach { t ->
             Text(t, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = BuddyColor.Verde900,
-                 modifier = Modifier.border(1.dp, BuddyColor.Border, CircleShape).padding(horizontal = 12.dp, vertical = 7.dp))
+                 modifier = (if (filled) Modifier.background(BuddyColor.Salvia100, CircleShape)
+                             else Modifier.background(androidx.compose.ui.graphics.Color.White, CircleShape)
+                                 .border(1.dp, BuddyColor.Border, CircleShape))
+                     .padding(horizontal = 12.dp, vertical = 7.dp))
         }
     }
 }

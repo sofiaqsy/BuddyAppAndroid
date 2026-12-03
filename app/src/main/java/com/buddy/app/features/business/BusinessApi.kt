@@ -79,7 +79,17 @@ interface BusinessApi {
     val hours: List<DayHours>? = null,
     /** Si este viajero guardó el lugar (botón Guardar de la ficha). */
     @SerialName("saved_by_me") val savedByMe: Boolean = false,
-)
+    /** Ficha del negocio (Mi negocio, 1 Dic 2026): formas de pago, etiquetas y quién atiende. */
+    @SerialName("payment_methods") val paymentMethods: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val attendant: Attendant? = null,
+) {
+    @Serializable data class Attendant(
+        val name: String? = null,
+        val note: String? = null,
+        @SerialName("reply_time") val replyTime: String? = null,
+    )
+}
 
 /** Textos del horario, iguales a iOS HoursSummary. */
 object HoursSummary {

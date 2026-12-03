@@ -235,6 +235,8 @@ data class ApiPlaceCard(
     @SerialName("distance_meters") val distanceMeters: Int? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("cover_urls") val coverUrls: List<String>? = null,
+    /** Negocio sin local físico (solo zona): sin pin ni «Ubicación» en su ficha. */
+    @SerialName("no_place") val noPlace: Boolean? = null,
     /** Las mismas fotos que [coverUrls] pero cada una CON SU AUTOR.
      *
      *  Un lugar puede estar documentado por varias personas y el carrusel dibuja
