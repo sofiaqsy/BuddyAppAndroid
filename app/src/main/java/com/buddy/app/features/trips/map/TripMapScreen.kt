@@ -462,17 +462,8 @@ fun TripMapScreen(
                     Configuration.getInstance().userAgentValue = ctx.packageName
                     MapView(ctx).apply {
                         setTileSource(TileSourceFactory.MAPNIK)
-                        // Tonos suaves y cálidos, más cerca del mapa de iOS (Keyla, 24 Nov
-                        // 2026): baja la saturación del mapa estándar y lo aclara un poco.
-                        overlayManager.tilesOverlay.setColorFilter(android.graphics.ColorMatrixColorFilter(
-                            android.graphics.ColorMatrix().apply {
-                                setSaturation(0.45f)
-                                postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                                    0.92f, 0f, 0f, 0f, 22f,
-                                    0f, 0.92f, 0f, 0f, 20f,
-                                    0f, 0f, 0.90f, 0f, 12f,
-                                    0f, 0f, 0f, 1f, 0f)))
-                            }))
+                        // Tonos suaves y cálidos, más cerca del mapa de iOS (Keyla, 24 Nov 2026).
+                        usarTonosBuddy()
                         setMultiTouchControls(true)
                         zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
                         controller.setZoom(if (spots.isEmpty()) 15.0 else ZoomDestino)

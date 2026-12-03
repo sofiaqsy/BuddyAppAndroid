@@ -8,7 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,35 +35,66 @@ class InicioJourneysTest {
     private fun waitFor(tag: String, ms: Long = 25_000) =
         rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
-    @Test fun inicio_showsSearchSectionsAndPlaces() {
-        waitFor("placeCard")
-        rule.onAllNodesWithText("Explora por categoría").onFirst().assertExists()
-        rule.onAllNodesWithText("Cerca de ti").onFirst().assertExists()
+    /** Rediseño (iOS, 1 Dic 2026): encabezado verde con «Tu destino» y el buscador,
+     *  accesos por categoría y Lugares turísticos. */
+    @Test fun inicio_redesign_headerShortcutsAndSections() {
+        waitFor("inicioSearch")
+        rule.onAllNodesWithText("TU DESTINO").onFirst().assertExists()
+        waitFor("categoryShortcut")
+        waitFor("touristCard")
+        rule.onAllNodesWithText("Lugares turísticos").onFirst().assertExists()
     }
 
-    @Test fun search_findsFirstPlaceByName_thenClears() {
-        waitFor("placeCard")
-        val name = rule.onAllNodesWithTag("placeCard").fetchSemanticsNodes().first()
+    /** El buscador abre Buscar; un lugar de Inicio se encuentra por su nombre en mayúsculas; volver cierra. */
+    @Test fun buscar_findsTouristPlaceByName_thenBack() {
+        waitFor("touristCard")
+        val name = rule.onAllNodesWithTag("touristCard").fetchSemanticsNodes().first()
             .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
             .map { it.text }.firstOrNull { !it.endsWith(" m") && !it.endsWith(" km") }   // la distancia va primero
             ?: error("La tarjeta no tiene nombre")
-        rule.onNodeWithTag("searchField").performTextInput(name.uppercase())
-        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("placeCard").and(hasText(name, substring = true))).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithText("Explora por categoría").fetchSemanticsNodes().let { assertTrue("Las secciones se ocultan al buscar", it.isEmpty()) }
-        rule.onNodeWithTag("searchField").performTextClearance()
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("Explora por categoría").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("inicioSearch").performClick()
+        waitFor("buscarScreen", 5_000)
+        rule.onNodeWithTag("buscarField").performTextInput(name.uppercase())
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("buscarRow") and hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText("LUGARES TURÍSTICOS").onFirst().assertExists()
+        rule.onAllNodesWithContentDescription("Volver").onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("buscarScreen").fetchSemanticsNodes().isEmpty() }
     }
 
-    @Test fun search_noResults_showsHelp() {
-        waitFor("placeCard")
-        rule.onNodeWithTag("searchField").performTextInput("zzqxw")
+    @Test fun buscar_noResults_showsHelp() {
+        waitFor("inicioSearch")
+        rule.onNodeWithTag("inicioSearch").performClick()
+        waitFor("buscarScreen", 5_000)
+        rule.onNodeWithTag("buscarField").performTextInput("zzqxw")
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Sin resultados", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithContentDescription("Volver").onFirst().performClick()
     }
 
+    /** Un acceso por categoría abre el Listado filtrado; Lista y Mapa; volver cierra. */
+    @Test fun listado_fromShortcut_listAndMap() {
+        waitFor("categoryShortcut")
+        rule.onAllNodesWithTag("categoryShortcut").onFirst().performClick()
+        waitFor("listadoScreen", 5_000)
+        rule.onAllNodesWithText("Todos").onFirst().assertExists()
+        rule.onAllNodesWithText("lugar", substring = true).onFirst().assertExists()
+        waitFor("listadoCard", 5_000)
+        rule.onAllNodesWithText("Mapa").onFirst().performClick()
+        waitFor("listadoMap", 5_000)
+        rule.onAllNodesWithText("Lista").onFirst().performClick()
+        waitFor("listadoList", 5_000)
+        rule.onAllNodesWithContentDescription("Volver").onFirst().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("listadoScreen").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Nunca el nombre del socio («Fincas» con mayúscula es una categoría y sí puede salir). */
     @Test fun inicio_neverNamesPartners() {
-        waitFor("placeCard")
-        listOf("Apartalo", "Apártalo", "fincas").forEach { w ->
+        waitFor("touristCard")
+        listOf("Apartalo", "Apártalo").forEach { w ->
             assertTrue("Inicio muestra $w", rule.onAllNodesWithText(w, substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
         }
+        assertTrue("Inicio muestra fincas", rule.onAllNodesWithText("fincas", substring = true).fetchSemanticsNodes()
+            .none { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.any { "fincas" in it.text } })
     }
 }

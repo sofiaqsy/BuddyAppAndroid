@@ -50,7 +50,8 @@ object InicioRowsLogic {
 
     /** Lugares de la zona; si ninguno está cerca (otra ciudad, sin GPS), todos. */
     fun local(cards: List<ApiPlaceCard>): List<ApiPlaceCard> {
-        val near = cards.filter { (it.distanceMeters ?: 0) <= LOCAL_RADIUS_METERS }
+        // Los que entregan aquí cuentan como de la zona (iOS, «A domicilio»).
+        val near = cards.filter { it.delivers == true || (it.distanceMeters ?: 0) <= LOCAL_RADIUS_METERS }
         return near.ifEmpty { cards }
     }
 
@@ -59,7 +60,8 @@ object InicioRowsLogic {
 
     fun nearby(local: List<ApiPlaceCard>): List<ApiPlaceCard> =
         // Solo lo que de verdad está cerca: hasta 3 km (Keyla, 24 Nov 2026).
-        local.filter { (it.distanceMeters ?: Int.MAX_VALUE) <= NEARBY_RADIUS_METERS }.sortedBy { it.distanceMeters ?: Int.MAX_VALUE }.take(10)
+        // Cerca es distancia: los que solo entregan aquí no van (iOS).
+        local.filter { (it.distanceMeters ?: Int.MAX_VALUE) <= NEARBY_RADIUS_METERS && it.delivers != true }.sortedBy { it.distanceMeters ?: Int.MAX_VALUE }.take(10)
 
     fun categoryName(c: ApiPlaceCard): String {
         val cat = c.category?.trim().orEmpty()
@@ -121,5 +123,60 @@ object InicioRowsLogic {
         x = (x xor (x ushr 16)) * -0x7a143595
         x = (x xor (x ushr 13)) * -0x3d4d51cb
         return x xor (x ushr 16)
+    }
+
+    // ── Inicio rediseñado (iOS InicioRedesign, Keyla 1-2 Dic 2026) ─────────────
+
+    /** «MASHIN» → «Mashin»: solo nombres todo en mayúsculas con más de 3 letras (iOS readableBusinessName). */
+    fun readableBusinessName(name: String): String {
+        val letters = name.filter { it.isLetter() }
+        if (letters.length <= 3 || letters != letters.uppercase()) return name
+        val es = Locale("es", "PE")
+        // Como Swift capitalized: cada palabra con mayúscula inicial y el resto en minúscula.
+        return Regex("\\p{L}+").replace(name.lowercase(es)) { m ->
+            m.value.replaceFirstChar { it.titlecase(es) }
+        }
+    }
+
+    /** Orden del diseño para los accesos por categoría. */
+    val SHORTCUT_ORDER = listOf(
+        com.buddy.app.core.designsystem.BuddyIconName.Miradores, com.buddy.app.core.designsystem.BuddyIconName.Cataratas,
+        com.buddy.app.core.designsystem.BuddyIconName.Fincas, com.buddy.app.core.designsystem.BuddyIconName.Tostadurias,
+        com.buddy.app.core.designsystem.BuddyIconName.Cafeterias, com.buddy.app.core.designsystem.BuddyIconName.Hospedaje,
+        com.buddy.app.core.designsystem.BuddyIconName.Naturaleza, com.buddy.app.core.designsystem.BuddyIconName.Restaurantes,
+        com.buddy.app.core.designsystem.BuddyIconName.Productos, com.buddy.app.core.designsystem.BuddyIconName.Artesania,
+        com.buddy.app.core.designsystem.BuddyIconName.Transporte, com.buddy.app.core.designsystem.BuddyIconName.Eventos,
+    )
+
+    /** Un acceso por categoría: el nombre real de la categoría y su ícono. */
+    data class Shortcut(val name: String, val icon: com.buddy.app.core.designsystem.BuddyIconName)
+
+    /** Accesos por categoría (iOS shortcutItems): solo categorías con lugares, en el orden del diseño. */
+    fun shortcutItems(tourist: List<ApiPlaceCard>, local: List<ApiPlaceCard>): List<Shortcut> {
+        val byIcon = LinkedHashMap<com.buddy.app.core.designsystem.BuddyIconName, String>()
+        for (c in tourist + local) {
+            val cat = c.category?.takeIf { it.isNotEmpty() } ?: continue
+            val ic = com.buddy.app.core.designsystem.CategoryIcons.buddyIcon(cat) ?: continue
+            if (ic !in byIcon) byIcon[ic] = cat
+        }
+        return SHORTCUT_ORDER.mapNotNull { ic -> byIcon[ic]?.let { Shortcut(it, ic) } }
+    }
+
+    /** Tipos de servicio presentes, en orden de aparición (chips de «Servicios locales»). */
+    fun serviceTypes(categories: List<String?>): List<String> =
+        categories.mapNotNull { it?.takeIf { c -> c.isNotEmpty() } }.distinct()
+
+    /** Todos los lugares de la zona sin repetir, turísticos primero (iOS allPlaces). */
+    fun allPlaces(tourist: List<ApiPlaceCard>, local: List<ApiPlaceCard>): List<ApiPlaceCard> {
+        val seen = HashSet<String>()
+        return (tourist + local).filter { seen.add(it.id.lowercase()) }
+    }
+
+    /** Texto de la píldora de ubicación del encabezado (iOS locationLabel). */
+    fun locationLabel(hasLocation: Boolean, inVillaRica: Boolean, city: String?): String = when {
+        !hasLocation -> "Activa tu ubicación"
+        inVillaRica -> "Estás en Villa Rica"
+        city != null -> "Estás en $city"
+        else -> "Tu ubicación"
     }
 }

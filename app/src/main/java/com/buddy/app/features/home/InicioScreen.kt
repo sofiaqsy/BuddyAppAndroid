@@ -159,6 +159,10 @@ fun InicioScreen(
     // (HomeRowsView). El composer anterior (CategoryPicker, buddy CTA) sigue en
     // este archivo pero ya no se muestra, igual que en iOS (showsBuddyTools = false).
     @Suppress("UNUSED_VARIABLE") val unusedLoading = isFindingBuddy
+    val ctxPermiso = androidx.compose.ui.platform.LocalContext.current
+    val tieneUbicacion = listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION).any {
+        androidx.core.content.ContextCompat.checkSelfPermission(ctxPermiso, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
     androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides
         (state.realLat?.let { la -> state.realLng?.let { lo -> la to lo } })) {
     com.buddy.app.features.home.inicio.InicioRows(
@@ -172,7 +176,16 @@ fun InicioScreen(
         userInVillaRica = state.userInVillaRica,
         modifier = modifier,
         activeBuddyName = null,
-        locationPrompt = if (state.effectiveHomeContext == null) {
+        // La píldora «Activa tu ubicación» del encabezado pide el permiso (iOS tapLocationPill).
+        onRequestLocation = {
+            permissionLauncher.launch(arrayOf(
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ))
+        },
+        // «Activa tu ubicación…» solo sin permiso (iOS locationContext): con permiso y sin
+        // ciudad aún (sin señal) no se muestra; la píldora del encabezado ya dice dónde estás.
+        locationPrompt = if (state.effectiveHomeContext == null && (state.destinationName != null || !tieneUbicacion)) {
             {
                 LocationContext(
                     city = state.destinationName,

@@ -104,10 +104,10 @@ private val Edge = 20.dp
 private val CardCorner = 10.dp
 
 /**
- * Inicio en filas, espejo exacto de HomeRowsView (iOS, 20 Nov 2026): portada de
- * Villa Rica con buscador, "Explora por categoría", "Cerca de ti", una fila por
- * categoría (tarjetas verticales 4:5) y "Más para descubrir". La búsqueda
- * también encuentra lugares por sus productos ("Tiene: …").
+ * Inicio rediseñado, espejo de HomeRowsView (iOS, Keyla 1-2 Dic 2026): encabezado verde
+ * con «Tu destino» y el buscador (abre Buscar), accesos por categoría, Lugares
+ * turísticos, una hoja blanca con Negocios, Servicios locales y Descubre más negocios,
+ * y Productos locales sobre verde. «Ver todos» y los accesos abren el Listado.
  */
 @Composable
 fun InicioRows(
@@ -122,10 +122,12 @@ fun InicioRows(
     locationPrompt: (@Composable () -> Unit)? = null,
     /** Sube cada vez que se toca Inicio estando en Inicio (iOS tabReselected). */
     reselectToken: Int = 0,
-    /** Ubicación del usuario: distancia de los lugares turísticos (vienen de la guía, sin distancia). */
-    userLat: Double? = null,
+    /** Ubicación del usuario (se mantiene por compatibilidad; la distancia usa LocalRealFix). */
+    @Suppress("UNUSED_PARAMETER") userLat: Double? = null,
     userInVillaRica: Boolean = true,
-    userLng: Double? = null,
+    @Suppress("UNUSED_PARAMETER") userLng: Double? = null,
+    /** La píldora de ubicación sin ubicación: pedir el permiso (iOS tapLocationPill). */
+    onRequestLocation: () -> Unit = {},
     viewModel: InicioRowsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
@@ -142,9 +144,6 @@ fun InicioRows(
     val destino = destinoConLugares ?: destinoMayoria
     androidx.compose.runtime.LaunchedEffect(destino) { viewModel.loadHero(destino); viewModel.loadTouristPlaces(destino) }
 
-    // "Ver todo" de una categoría: lista a pantalla completa (iOS HomeCategoryListView).
-    var openCategory by rememberSaveable { mutableStateOf<String?>(null) }
-
     val local = remember(cards) { InicioRowsLogic.local(cards) }
     val nearby = remember(local) { InicioRowsLogic.nearby(local) }
     // Productos de la zona; tocar Inicio otra vez (reselectToken) los vuelve a pedir.
@@ -152,85 +151,129 @@ fun InicioRows(
     androidx.compose.runtime.LaunchedEffect(local.take(20).map { it.id }, ui.reshuffleToken) {
         viewModel.loadLocalProducts(local)
     }
-    val results = remember(local, ui.touristPlaces, ui.query, ui.productHits) {
-        // También los lugares turísticos (cataratas, miradores): salen en Inicio pero no
-        // vienen en el feed y la búsqueda no los encontraba (auditoría, 29 Nov 2026).
-        val ids = local.map { it.id.lowercase() }.toSet()
-        val pool = local + ui.touristPlaces.filter { it.id.lowercase() !in ids }
-        InicioRowsLogic.searchResults(pool, ui.query, InicioRowsLogic::cardText) {
-            ui.productHits.containsKey(it.id.lowercase())
-        }
+    val allPlaces = remember(ui.touristPlaces, local) { InicioRowsLogic.allPlaces(ui.touristPlaces, local) }
+    val shortcuts = remember(ui.touristPlaces, local) { InicioRowsLogic.shortcutItems(ui.touristPlaces, local) }
+    val openListado: (String?) -> Unit = { InicioNav.openListado(it, local, allPlaces) }
+    val openTile: (InicioRowsViewModel.LocalProductTile) -> Unit = { t ->
+        com.buddy.app.features.trips.map.ProductFocus.set(t.card.id, t.product.id, t.pres?.id)
+        onOpenPlace(t.card)
     }
-
-    openCategory?.let { name ->
-        BackHandler { openCategory = null }
-        val list = if (name == InicioRowsLogic.NEARBY_ROUTE) local
-            else emptyList()
-        CategoryListScreen(name, list, onBack = { openCategory = null }, onOpenPlace = onOpenPlace, modifier = modifier)
-        return
+    val openSearch = {
+        InicioNav.openBuscar(InicioNav.BuscarRoute(shortcuts, ui.touristPlaces, local,
+                                                   ui.localProducts + ui.localServices, allPlaces))
     }
+    var serviceFilter by rememberSaveable { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
+    // Tocar Inicio otra vez sube al principio (iOS, 24 Nov 2026).
+    androidx.compose.runtime.LaunchedEffect(reselectToken) { if (reselectToken > 0) listState.animateScrollToItem(0) }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val heroGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 200 } }
-    val focus = LocalFocusManager.current
+    val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 200.dp.roundToPx() }
+    val heroGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > gonePx } }
+    androidx.compose.runtime.LaunchedEffect(heroGone) { InicioChrome.headerVisible = !heroGone }
+    val fix = LocalRealFix.current
+    val headerName = (if (destinoConLugares != null) placeName else null) ?: ui.hero?.name ?: "Villa Rica"
 
     Box(modifier.fillMaxSize().background(BuddyColor.Canvas)) {
-        LazyColumn(
-            state = listState,
-            // La barra de tabs de Android no flota (el Scaffold ya deja su
-            // espacio): basta un margen corto al final.
-            contentPadding = PaddingValues(bottom = 24.dp),
-            // Más aire entre secciones (Keyla, 20 Nov 2026: "add a bit padding").
-            verticalArrangement = Arrangement.spacedBy(32.dp),
-            modifier = Modifier.fillMaxSize().testTag("inicioList"),
-        ) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("inicioList")) {
             item(key = "hero") {
-                Hero(topInset, (if (destinoConLugares != null) placeName else null) ?: ui.hero?.name ?: "Descubre", ui.hero?.slogan, ui.hero?.coverUrl,
-                     ui.query, viewModel::onQueryChange, onSubmit = { focus.clearFocus() })
+                HomeHeader(topInset, headerName, ui.hero?.slogan,
+                           InicioRowsLogic.locationLabel(fix != null, userInVillaRica, null),
+                           onTapLocation = { if (fix == null) onRequestLocation() },
+                           onOpenSearch = openSearch)
             }
-            if (ui.query.isNotEmpty()) {
-                item(key = "search") { SearchSection(ui.query, results, ui.productHits, onOpenPlace) }
+            locationPrompt?.let { p -> item(key = "prompt") { Box(Modifier.padding(start = Edge, end = Edge, top = 24.dp)) { p() } } }
+            activeBuddyName?.let { n -> item(key = "buddy") { Box(Modifier.padding(top = 24.dp)) { BuddyRow(n, activeBuddyHasUnread, onOpenBuddyChat) } } }
+            if (cards.isEmpty()) {
+                item(key = "empty") { Box(Modifier.padding(top = 24.dp)) { EmptyState() } }
             } else {
-                locationPrompt?.let { p -> item(key = "prompt") { Box(Modifier.padding(horizontal = Edge)) { p() } } }
-                activeBuddyName?.let { n -> item(key = "buddy") { BuddyRow(n, activeBuddyHasUnread, onOpenBuddyChat) } }
-                if (cards.isEmpty()) {
-                    item(key = "empty") { EmptyState() }
-                } else {
-                    // Sin "Explora por categoría" ni filas por categoría (Keyla, 23 Nov 2026).
-                    // Orden (Keyla, 24 Nov 2026): Lugares turísticos primero y en grande;
-                    // Cerca de ti baja al lugar de los turísticos, con tarjetas altas.
-                    if (ui.touristPlaces.isNotEmpty()) item(key = "tourist") {
-                        PlaceRow("Lugares turísticos", "Cataratas, miradores y naturaleza",
-                                 InicioRowsLogic.rotated(withDistance(ui.touristPlaces, userLat, userLng), ui.reshuffleToken), large = true,
-                                 onSeeAll = null, onOpenPlace = onOpenPlace)
+                if (shortcuts.isNotEmpty()) item(key = "shortcuts") {
+                    Box(Modifier.padding(top = 24.dp)) { CategoryShortcutRow(shortcuts) { openListado(it) } }
+                }
+                if (ui.touristPlaces.isNotEmpty()) item(key = "tourist") {
+                    Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HomeSectionHeader("Visita", "Lugares turísticos", "Cataratas, miradores y naturaleza")
+                        LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top) {
+                            items(InicioRowsLogic.rotated(ui.touristPlaces, ui.reshuffleToken), key = { it.id }) { card ->
+                                Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card) }
+                            }
+                        }
                     }
-                    if (ui.localProducts.isNotEmpty()) item(key = "products") {
-                        ProductsRow(ui.localProducts, ui.reshuffleToken) { onOpenPlace(it.card) }
+                }
+                // Hoja blanca: negocios, servicios y más para descubrir.
+                item(key = "sheet") {
+                    val hasProducts = ui.localProducts.isNotEmpty()
+                    Column(
+                        Modifier.padding(top = 40.dp).fillMaxWidth()
+                            .background(Color.White, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                            // Sin productos, el blanco sigue hasta el final (iOS: bloque blanco de 96).
+                            .padding(top = 32.dp, bottom = if (hasProducts) 40.dp else 136.dp),
+                        verticalArrangement = Arrangement.spacedBy(36.dp),
+                    ) {
+                        if (nearby.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            HomeSectionHeader("Visita", "Negocios",
+                                              if (userInVillaRica) "Fincas, tostadurías y tiendas cerca de ti"
+                                              else "Fincas, tostadurías y tiendas que puedes visitar",
+                                              onSeeAll = { openListado(InicioRowsLogic.NEARBY_ROUTE) })
+                            Column(Modifier.padding(horizontal = Edge), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                nearby.take(4).forEach { card -> BusinessRow(card, Modifier.pressable { onOpenPlace(card) }) }
+                            }
+                        }
+                        if (ui.localServices.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            HomeSectionHeader("Contrata", "Servicios locales", "Transporte, guías, mecánica, traductores y más")
+                            val types = remember(ui.localServices) { InicioRowsLogic.serviceTypes(ui.localServices.map { it.card.category }) }
+                            if (types.size > 1) {
+                                LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(types, key = { it }) { t ->
+                                        com.buddy.app.core.designsystem.components.BuddyFilterChip(
+                                            t, serviceFilter == t, { serviceFilter = if (serviceFilter == t) null else t }, category = t)
+                                    }
+                                }
+                            }
+                            Column(Modifier.padding(horizontal = Edge), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ui.localServices.filter { serviceFilter == null || it.card.category == serviceFilter }.take(4).forEach { t ->
+                                    Box(Modifier.pressable { openTile(t) }) { ServiceRow(t) }
+                                }
+                            }
+                        }
+                        val nearbyIds = nearby.map { it.id }.toSet()
+                        val more = InicioRowsLogic.rotated(local.filter { it.id !in nearbyIds }, ui.reshuffleToken)
+                        if (more.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            HomeSectionHeader("También", "Descubre más negocios", "Una selección distinta cada vez")
+                            LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top) {
+                                items(more, key = { it.id }) { card -> Box(Modifier.pressable { onOpenPlace(card) }) { DiscoverGridCard(card) } }
+                            }
+                        }
                     }
-                    if (nearby.isNotEmpty()) item(key = "nearby") {
-                        PlaceRow(if (userInVillaRica) "Cerca de ti" else "En el centro de Villa Rica",
-                                 if (userInVillaRica) "Lugares a pocos minutos" else "Lugares cerca de la Plaza", nearby, large = false,
-                                 onSeeAll = { openCategory = InicioRowsLogic.NEARBY_ROUTE }, capsuleAction = true,
-                                 onOpenPlace = onOpenPlace, tall = true, showsDistance = true)
-                    }
-                    // Después de Cerca de ti (Keyla, 28 Nov 2026).
-                    if (ui.localServices.isNotEmpty()) item(key = "services") {
-                        ProductsRow(ui.localServices, ui.reshuffleToken, title = "Servicios locales",
-                                    subtitle = "Transporte, actividades y estadías", iconFor = "Transporte") { onOpenPlace(it.card) }
-                    }
-                    // Sin repetir lo que ya está en Cerca de ti (Keyla, 24 Nov 2026).
-                    val nearbyIds = nearby.map { it.id }.toSet()
-                    val more = InicioRowsLogic.rotated(local.filter { it.id !in nearbyIds }, ui.reshuffleToken)
-                    if (more.isNotEmpty()) item(key = "more") {
-                        PlaceRow("Más para descubrir", "Una selección de lugares de Villa Rica",
-                                 more, large = false,
-                                 onSeeAll = null, onOpenPlace = onOpenPlace, tall = true)
+                }
+                // Productos locales sobre verde (textos de Keyla, 1 Dic 2026), montado sobre la hoja.
+                if (ui.localProducts.isNotEmpty()) item(key = "products") {
+                    Column(
+                        Modifier.pullUp(4.dp).fillMaxWidth()
+                            .background(BuddyColor.Verde900, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                            .padding(top = 32.dp, bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        HomeSectionHeader("Compra", "Productos locales", "Directo de quien lo produce", onDark = true)
+                        Row(Modifier.padding(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ClaimPill("Sin intermediarios"); ClaimPill("Precio local")
+                        }
+                        Text("Lo compras directo a quien lo cultiva o lo hace, a su precio real.", fontSize = 14.sp,
+                             color = BuddyColor.Verde300, modifier = Modifier.padding(horizontal = Edge))
+                        // Al tocar Inicio otra vez la fila vuelve al inicio (nueva clave).
+                        androidx.compose.runtime.key(ui.reshuffleToken) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top) {
+                                items(ui.localProducts, key = { it.id }) { t -> Box(Modifier.pressable { openTile(t) }) { SourceProductCard(t) } }
+                            }
+                        }
                     }
                 }
             }
         }
-        // Cuando la portada ya pasó, una franja tapa la zona de la hora.
+        // Cuando el encabezado ya pasó, una franja tapa la zona de la hora.
         if (heroGone) Box(Modifier.fillMaxWidth().height(topInset).background(BuddyColor.Canvas))
     }
 }
@@ -540,7 +583,7 @@ fun categoryIcon(category: String): ImageVector = com.buddy.app.core.designsyste
 
 /** Botón que se achica un poco al tocarlo (iOS .pressable). */
 @Composable
-private fun Modifier.pressable(onClick: () -> Unit): Modifier {
+internal fun Modifier.pressable(onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.97f else 1f, label = "press")

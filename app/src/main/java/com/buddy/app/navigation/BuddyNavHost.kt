@@ -138,6 +138,48 @@ fun BuddyRoot() {
     val tripsVm: com.buddy.app.features.trips.TripsViewModel =
         androidx.hilt.navigation.compose.hiltViewModel()
 
+    // Abre un lugar en el mapa de su destino con ese lugar elegido: Inicio, Buscar y Listado.
+    val abrirLugar: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = { card ->
+        val destId = card.destinationId
+        if (destId != null) {
+            // Tocar un LUGAR abre el mapa con ese lugar ya elegido;
+            // tocar una ciudad (comunidad viva) abre el destino
+            // entero. Se distinguen por el id: la ciudad viaja como
+            // tarjeta sintética cuyo id ES el del destino.
+            mapSpotId = card.id.takeIf { it != destId }
+            mapSpotCard = com.buddy.app.features.trips.map.ApiGuideSpot(
+                id = card.id, name = card.name, lat = card.lat ?: 0.0, lng = card.lng ?: 0.0,
+                coverUrl = card.coverUrl, destinationId = destId)
+            mapJourney = com.buddy.app.core.data.model.ApiJourney(
+                id = card.id,
+                title = card.destinationName ?: card.name,
+                status = "active",
+                destination = com.buddy.app.core.data.model.ApiDestinationRef(
+                    id = destId,
+                    name = card.destinationName ?: card.name,
+                    city = card.destinationName ?: card.name,
+                    lat = card.lat,
+                    lng = card.lng,
+                ),
+                destinationId = destId,
+            )
+        }
+    }
+
+    // Íconos claros en la barra de estado sobre el encabezado verde de Inicio (iOS).
+    val vistaRaiz = androidx.compose.ui.platform.LocalView.current
+    val sistemaOscuro = androidx.compose.foundation.isSystemInDarkTheme()
+    val inicioVerde = selectedTab == AppTab.Inicio && com.buddy.app.features.home.inicio.InicioChrome.headerVisible &&
+        !conversacionAbierta && mapJourney == null && workspaceJourney == null && bookJourney == null &&
+        openChatId == null && !misTripsOpen && perfilAbierto == null &&
+        com.buddy.app.features.community.CommunityNav.post == null && com.buddy.app.features.community.CommunityNav.city == null &&
+        com.buddy.app.features.home.inicio.InicioNav.buscar == null && com.buddy.app.features.home.inicio.InicioNav.listado == null
+    androidx.compose.runtime.SideEffect {
+        (vistaRaiz.context as? android.app.Activity)?.window?.let { w ->
+            androidx.core.view.WindowCompat.getInsetsController(w, vistaRaiz).isAppearanceLightStatusBars = !inicioVerde && !sistemaOscuro
+        }
+    }
+
     // "Consultar en X" → la conversación a pantalla completa, ANTES del
     // Scaffold igual que el chat: una hoja modal dejaba la barra de tabs
     // asomando y se leía como algo encima del Home, no como la conversación en
@@ -293,32 +335,7 @@ fun BuddyRoot() {
                 // abre un trip. Sin destination_id no hay guía que abrir y el
                 // tap no hace nada, igual que en iOS.
                 onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
-                onOpenPlace = { card ->
-                    val destId = card.destinationId
-                    if (destId != null) {
-                        // Tocar un LUGAR abre el mapa con ese lugar ya elegido;
-                        // tocar una ciudad (comunidad viva) abre el destino
-                        // entero. Se distinguen por el id: la ciudad viaja como
-                        // tarjeta sintética cuyo id ES el del destino.
-                        mapSpotId = card.id.takeIf { it != destId }
-                        mapSpotCard = com.buddy.app.features.trips.map.ApiGuideSpot(
-                            id = card.id, name = card.name, lat = card.lat ?: 0.0, lng = card.lng ?: 0.0,
-                            coverUrl = card.coverUrl, destinationId = destId)
-                        mapJourney = com.buddy.app.core.data.model.ApiJourney(
-                            id = card.id,
-                            title = card.destinationName ?: card.name,
-                            status = "active",
-                            destination = com.buddy.app.core.data.model.ApiDestinationRef(
-                                id = destId,
-                                name = card.destinationName ?: card.name,
-                                city = card.destinationName ?: card.name,
-                                lat = card.lat,
-                                lng = card.lng,
-                            ),
-                            destinationId = destId,
-                        )
-                    }
-                },
+                onOpenPlace = abrirLugar,
             )
             AppTab.Trips -> com.buddy.app.features.community.CommunityScreen(
                 modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
@@ -489,6 +506,49 @@ fun BuddyRoot() {
                     onOpenProfile = { id, nombre, avatar -> perfilAbierto = Triple(id, nombre, avatar) },
                 )
             }
+        }
+    }
+
+    // Inicio · Listado y Buscar (iOS, Keyla 1 Dic 2026): pantalla completa, sin barra de pestañas.
+    // La ubicación real del teléfono: Listado y Buscar muestran la distancia como Inicio.
+    val homeUbicacion by homeVm.state.collectAsState()
+    val fixReal = homeUbicacion.realLat?.let { la -> homeUbicacion.realLng?.let { lo -> la to lo } }
+    com.buddy.app.features.home.inicio.InicioNav.listado?.let { route ->
+        val nav = com.buddy.app.features.home.inicio.InicioNav
+        androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides fixReal) {
+        Box(Modifier.fillMaxSize().background(BuddyColor.Hueso).pointerInput(Unit) {}) {
+            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { nav.closeListado() }) {
+                androidx.compose.runtime.key(route) {
+                    com.buddy.app.features.home.inicio.ListadoScreen(
+                        route = route,
+                        onClose = { nav.closeListado() },
+                        // Cierra el listado y abre el lugar en su panel (iOS).
+                        onOpenPlace = { card -> nav.closeListado(); abrirLugar(card) },
+                        onOpenSearch = { nav.searchFromListado() },
+                    )
+                }
+            }
+        }
+        }
+    }
+    com.buddy.app.features.home.inicio.InicioNav.buscar?.let { route ->
+        val nav = com.buddy.app.features.home.inicio.InicioNav
+        androidx.compose.runtime.CompositionLocalProvider(com.buddy.app.features.home.inicio.LocalRealFix provides fixReal) {
+        Box(Modifier.fillMaxSize().background(BuddyColor.Hueso).pointerInput(Unit) {}) {
+            com.buddy.app.core.designsystem.components.SwipeBackScreen(onBack = { nav.closeBuscar() }) {
+                com.buddy.app.features.home.inicio.BuscarScreen(
+                    route = route,
+                    onClose = { nav.closeBuscar() },
+                    onOpenCategory = { cat -> nav.openListado(cat, route.businesses, route.all) },
+                    onOpenPlace = { card -> nav.closeBuscar(); abrirLugar(card) },
+                    onOpenProduct = { t ->
+                        nav.closeBuscar()
+                        com.buddy.app.features.trips.map.ProductFocus.set(t.card.id, t.product.id, t.pres?.id)
+                        abrirLugar(t.card)
+                    },
+                )
+            }
+        }
         }
     }
 

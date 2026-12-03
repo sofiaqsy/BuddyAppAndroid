@@ -256,6 +256,8 @@ data class ApiPlaceCard(
     @SerialName("is_new") val isNew: Boolean = false,
     @SerialName("buddy_count") val buddyCount: Int = 0,
     val buddies: List<ApiPlaceBuddy> = emptyList(),
+    /** Entrega en la zona aunque esté lejos (buddy-core feed.js): «A domicilio», sin distancia. */
+    val delivers: Boolean? = null,
 ) {
     /** Propuesto y aún sin aprobar. Solo debería llegar true a quien lo propuso:
      *  el backend no manda pendientes a nadie más. */
