@@ -3,6 +3,16 @@ package com.buddy.app.features.place
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import com.buddy.app.features.home.inicio.InicioNav
+import com.buddy.app.features.business.EntryInfo
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,12 +126,22 @@ fun BusinessPageScreen(card: ApiPlaceCard, onClose: () -> Unit, onEdit: (ApiPlac
     var products by remember(spotId) { mutableStateOf<List<FincasProduct>>(emptyList()) }
     var linked by remember(spotId) { mutableStateOf(false) }
     var visits by remember(spotId) { mutableStateOf<List<ApiGalleryVisit>>(emptyList()) }
+    /** Datos de la visita cuando el negocio también es lugar turístico. */
+    var touristVisit by remember(spotId) { mutableStateOf<VisitInfo?>(null) }
+    /** Negocios de transporte de la zona: «¿Necesitas transporte?» abre su lista. */
+    val allSpots by remember { PlaceSpots.flow(ctx) }.collectAsState()
+    val transportPlaces = remember(allSpots) { BusinessPageLogic.transportPlaces(allSpots) }
     /** Fotos, la primera que se ve y de dónde salen (la galería o «Cómo es por dentro»). */
     var viewer by remember { mutableStateOf<Triple<List<String>, Int, String>?>(null) }
 
     LaunchedEffect(spotId) {
         coroutineScope {
-            launch { info = SpotSaves.load(services, spotId) }
+            launch {
+                info = SpotSaves.load(services, spotId)
+                if (info?.touristKind != null) {
+                    touristVisit = runCatching { services.place.visitInfo(spotId).info }.getOrNull()
+                }
+            }
             launch {
                 ownerUrls = runCatching { services.business.ownerPhotos(spotId).photos }.getOrNull()
                     .orEmpty().sortedBy { it.position }.map { it.url }.filter { it.isNotEmpty() }
@@ -163,39 +183,10 @@ fun BusinessPageScreen(card: ApiPlaceCard, onClose: () -> Unit, onEdit: (ApiPlac
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 56.dp),
                     verticalArrangement = Arrangement.spacedBy(28.dp),
                 ) {
-                    TitleBlock(card, open, showWrite = linked && !isOwner, onWrite = chat)
-                    val about = info?.about?.takeIf { it.isNotBlank() }
-                    val tags = info?.tags.orEmpty()
-                    if (about != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PlaceSectionTitle("Sobre el negocio")
-                            Text(about, fontSize = 15.sp, color = BuddyColor.Verde900, lineHeight = 21.sp)
-                            if (tags.isNotEmpty()) OutlineTags(tags, filled = true)
-                        }
-                    } else if (tags.isNotEmpty()) OutlineTags(tags, filled = true)
-                    if (products.isNotEmpty()) ProductsSection(card, products)
-                    if (ownerUrls.isNotEmpty()) InsidePhotos(spotId, ownerUrls) { start -> viewer = Triple(ownerUrls, start, "inside|$spotId") }
-                    info?.hours?.takeIf { it.size == 7 }?.let { HoursSection(it) }
-                    info?.let { VisitSection(card, it) }
-                    if (BusinessPageLogic.hasLocation(card)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PlaceSectionTitle("Ubicación")
-                            PlaceLocationCard(card)
-                        }
-                    }
-                    val shown = BusinessPageLogic.communityVisits(visits, ownerUrls)
-                    if (BusinessPageLogic.travelerPhotos(visits, ownerUrls).isNotEmpty() || canUpload) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val posts = TouristPlaceLogic.withPhoto(visits).size
-                            SectionHeader(
-                                "Lo que comparten los viajeros", eyebrow = "COMUNIDAD",
-                                link = if (TouristPlaceLogic.showsSeeAll(visits, canUpload)) "Ver $posts" else null,
-                                linkLabel = "Ver las $posts publicaciones de viajeros",
-                                onLink = { PlaceNav.openCommunity(PlaceNav.CommunityRoute(spotId, card.name, canUpload)) },
-                            )
-                            CommunityPhotoRow(visits = shown, spotId = spotId, canUpload = canUpload)
-                        }
-                    }
+                    BusinessPageBody(
+                        card, open, info, touristVisit, products, ownerUrls, visits, canUpload, transportPlaces,
+                        onOpenPhotos = { list, start, prefix -> viewer = Triple(list, start, prefix) },
+                    )
                 }
             }
             if (showsBar) {
@@ -266,10 +257,103 @@ fun BusinessPageScreen(card: ApiPlaceCard, onClose: () -> Unit, onEdit: (ApiPlac
     }
 }
 
+/**
+ * El contenido de la ficha bajo la galería (sin red: todo llega por parámetros, así una prueba
+ * lo dibuja con datos de ejemplo). Negocio normal o, si activó «Lugar turístico» y hay datos de
+ * la visita, el tablero «Ficha · Negocio que también es lugar turístico» (iOS, Keyla 3 Dic 2026).
+ */
 @Composable
-private fun TitleBlock(card: ApiPlaceCard, open: Pair<Boolean, String>?, showWrite: Boolean, onWrite: () -> Unit) {
+internal fun BusinessPageBody(
+    card: ApiPlaceCard,
+    open: Pair<Boolean, String>?,
+    info: SpotInfo?,
+    touristVisit: VisitInfo?,
+    products: List<FincasProduct>,
+    ownerUrls: List<String>,
+    visits: List<ApiGalleryVisit>,
+    canUpload: Boolean,
+    transportPlaces: List<ApiPlaceCard>,
+    onOpenPhotos: (List<String>, Int, String) -> Unit,
+) {
+    val spotId = card.id.lowercase()
+    TitleBlock(card, open, info)
+    val about = info?.about?.takeIf { it.isNotBlank() }
+    val tags = info?.tags.orEmpty()
+    val tourist = info?.touristKind != null
+    val aboutBlock: @Composable () -> Unit = {
+        if (about != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlaceSectionTitle(if (tourist) "Sobre el lugar" else "Sobre el negocio")
+                Text(about, fontSize = 15.sp, color = BuddyColor.Verde900, lineHeight = 21.sp)
+                if (tags.isNotEmpty()) OutlineTags(tags, filled = true)
+            }
+        } else if (tags.isNotEmpty()) OutlineTags(tags, filled = true)
+    }
+    val entry = info?.entry?.takeIf { it.charges && it.rates.isNotEmpty() }
+    val shown = BusinessPageLogic.communityVisits(visits, ownerUrls)
+    val community: @Composable () -> Unit = {
+        if (BusinessPageLogic.travelerPhotos(visits, ownerUrls).isNotEmpty() || canUpload) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val posts = TouristPlaceLogic.withPhoto(visits).size
+                SectionHeader(
+                    "Lo que comparten los viajeros", eyebrow = "COMUNIDAD",
+                    link = if (TouristPlaceLogic.showsSeeAll(visits, canUpload)) "Ver $posts" else null,
+                    linkLabel = "Ver las $posts publicaciones de viajeros",
+                    onLink = { PlaceNav.openCommunity(PlaceNav.CommunityRoute(spotId, card.name, canUpload)) },
+                )
+                CommunityPhotoRow(visits = shown, spotId = spotId, canUpload = canUpload)
+            }
+        }
+    }
+    val v = touristVisit
+    if (tourist && v != null) {
+        // Tablero «Ficha · Negocio que también es lugar turístico» (iOS, Keyla 3 Dic 2026):
+        // recuadros, sobre el lugar, TU VISITA (cómo llegar, qué llevar, entrada, horario,
+        // para tu visita) y DEL NEGOCIO (productos, fotos, comunidad).
+        TouristFactsGrid(v, entryText = BusinessPageLogic.touristEntryText(info?.entry))
+        aboutBlock()
+        TouristDivider("TU VISITA")
+        val name = BusinessPageLogic.readableName(card.name)
+        if (BusinessPageLogic.hasLocation(card)) {
+            TouristHowToGet(
+                v, name, reference = info?.reference, mapCard = card,
+                onMap = { PlaceNav.open(PlaceNav.Screen.FocusMap(card)) },
+                onTransport = if (transportPlaces.isEmpty()) null else {
+                    { PlaceNav.open(PlaceNav.Screen.Listado(InicioNav.ListadoRoute(
+                        "Transporte", "Para llegar a $name", null, transportPlaces, eyebrow = "Tu visita"))) }
+                },
+            )
+        } else TouristHowToGet(v, name)
+        TouristBring(v)
+        entry?.let { EntrySection(it) }
+        info?.hours?.takeIf { it.size == 7 }?.let { HoursSection(it) }
+        info?.let { VisitSection(card, it) }
+        TouristDivider("DEL NEGOCIO")
+        if (products.isNotEmpty()) TouristProductsSection(card, products)
+        if (ownerUrls.isNotEmpty()) InsidePhotos(spotId, ownerUrls, "Cómo es el lugar") { start -> onOpenPhotos(ownerUrls, start, "inside|$spotId") }
+        community()
+    } else {
+        // Entrada (tablero «Ficha del negocio», 3 Dic 2026): solo si el negocio cobra.
+        entry?.let { EntrySection(it) }
+        aboutBlock()
+        if (products.isNotEmpty()) ProductsSection(card, products)
+        if (ownerUrls.isNotEmpty()) InsidePhotos(spotId, ownerUrls, "Cómo es por dentro") { start -> onOpenPhotos(ownerUrls, start, "inside|$spotId") }
+        info?.hours?.takeIf { it.size == 7 }?.let { HoursSection(it) }
+        info?.let { VisitSection(card, it) }
+        if (BusinessPageLogic.hasLocation(card) && !TouristPlaceLogic.isTourist(card)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlaceSectionTitle("Ubicación")
+                PlaceLocationCard(card)
+            }
+        }
+        community()
+    }
+}
+
+@Composable
+private fun TitleBlock(card: ApiPlaceCard, open: Pair<Boolean, String>?, info: SpotInfo?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Eyebrow(BusinessPageLogic.eyebrow(card))
+        Eyebrow(BusinessPageLogic.eyebrow(card, info?.touristKind))
         Text(BusinessPageLogic.readableName(card.name), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
              letterSpacing = (-0.6).sp, color = BuddyColor.Verde900, lineHeight = 33.sp,
              modifier = Modifier.semantics { heading() }.testTag("businessName"))
@@ -289,14 +373,103 @@ private fun TitleBlock(card: ApiPlaceCard, open: Pair<Boolean, String>?, showWri
                 }
             }
         }
-        if (showWrite) {
-            Box(Modifier.padding(top = 6.dp).fillMaxWidth().defaultMinSize(minHeight = 48.dp).clip(CircleShape)
-                    .background(BuddyColor.Verde900).pressable(onWrite)
-                    .semantics(mergeDescendants = true) {}.testTag("businessWrite"),
-                contentAlignment = Alignment.Center) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BuddyIcon(BuddyIconName.Consultar, size = 18.dp, color = Color.White, duotone = false)
-                    Text("Escribir", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        // «Lugar privado · te atiende Rosa» (tablero del lugar turístico, 3 Dic 2026).
+        if (info?.touristKind != null) {
+            Row(Modifier.padding(top = 4.dp).height(28.dp).background(Color(0xFFDDE5DC), CircleShape).padding(horizontal = 10.dp)
+                    .semantics(mergeDescendants = true) {}.testTag("businessPrivateChip"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.Home, null, tint = BuddyColor.Verde900, modifier = Modifier.size(14.dp))
+                Text(BusinessPageLogic.privateChip(info.attendant?.name), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                     color = BuddyColor.Verde900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        // Sin «Escribir» aquí (Keyla, 3 Dic 2026): está en la barra de abajo.
+    }
+}
+
+/** «Entrada»: el precio desde, «Pagas al llegar», cada tarifa y lo que incluye. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EntrySection(e: EntryInfo) {
+    val line = Color(0xFFEFEEE8)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PlaceSectionTitle("Entrada")
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White)
+                   .padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp).testTag("businessEntry")) {
+            Row(Modifier.padding(bottom = 12.dp).semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).background(TouristTone.FeeBg, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.ConfirmationNumber, null, tint = TouristTone.DividerText, modifier = Modifier.size(20.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(BusinessPageLogic.entryHeadline(e), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900)
+                    Text("Pagas al llegar · no necesitas reservar", fontSize = 12.sp, color = BuddyColor.InkMuted)
+                }
+            }
+            e.rates.forEach { r ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(r.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+                        r.note?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = BuddyColor.InkMuted) }
+                    }
+                    Text(EntryInfo.money(r.price), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900)
+                }
+            }
+            if (e.includes.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+                Column(Modifier.padding(top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Incluye", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = BuddyColor.InkMuted)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        e.includes.forEach { t ->
+                            Row(Modifier.height(30.dp).background(TouristTone.FreeBg, CircleShape).padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Filled.Check, null, tint = BuddyColor.Verde900, modifier = Modifier.size(13.dp))
+                                Text(t, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** «Productos y servicios» en fila (negocio que es lugar turístico): tarjetas de 150 con su precio. */
+@Composable
+private fun TouristProductsSection(card: ApiPlaceCard, products: List<FincasProduct>) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionHeader("Productos y servicios", link = "Ver ${products.size}",
+                      linkLabel = "Ver los ${products.size} productos y servicios",
+                      onLink = { PlaceNav.open(PlaceNav.Screen.Products(card)) })
+        LazyRow(Modifier.bleed(20.dp), contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(products, key = { it.id }) { p ->
+                val s = BusinessPageLogic.shown(p)
+                val service = BusinessPageLogic.isService(p, card.category)
+                val cover = p.coverUrl ?: s.firstOrNull()?.let { it.photos?.firstOrNull()?.url ?: it.photoUrl }
+                Column(Modifier.width(150.dp).pressable { PlaceNav.openProduct(card, p) }
+                           .semantics(mergeDescendants = true) {}.testTag("businessProductCard"),
+                       verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(150.dp).clip(RoundedCornerShape(18.dp)).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
+                        if (cover != null) AsyncImage(cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        else BuddyIcon(if (service) BuddyIconName.Eventos else BuddyIconName.Productos, size = 28.dp)
+                        if (service) {
+                            Text("Servicio", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TouristTone.FeeText,
+                                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                                     .background(TouristTone.FeeBg, CircleShape).padding(horizontal = 8.dp, vertical = 4.dp))
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900, maxLines = 2,
+                             overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+                        if (s.size > 1) Text("${s.size} presentaciones", fontSize = 12.sp, color = BuddyColor.InkMuted)
+                        else s.firstOrNull()?.label?.takeIf { it.isNotEmpty() }?.let {
+                            Text(it, fontSize = 12.sp, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        BusinessPageLogic.rowPrice(p)?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900) }
+                    }
                 }
             }
         }
@@ -347,12 +520,12 @@ private fun ProductRow(card: ApiPlaceCard, p: FincasProduct) {
     }
 }
 
-/** «Cómo es por dentro»: solo las fotos del negocio; las de viajeros van en Comunidad. */
+/** «Cómo es por dentro» («Cómo es el lugar» si es turístico): solo las fotos del negocio; las de viajeros van en Comunidad. */
 @Composable
-private fun InsidePhotos(spotId: String, urls: List<String>, onOpen: (Int) -> Unit) {
+private fun InsidePhotos(spotId: String, urls: List<String>, title: String, onOpen: (Int) -> Unit) {
     val side = ((LocalConfiguration.current.screenWidthDp - 40 - 16) / 3).dp
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader("Cómo es por dentro", eyebrow = "FOTOS",
+        SectionHeader(title, eyebrow = "FOTOS",
                       link = if (urls.size > 3) "Ver ${urls.size}" else null,
                       linkLabel = "Ver las ${urls.size} fotos", onLink = { onOpen(0) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -372,10 +545,15 @@ private fun InsidePhotos(spotId: String, urls: List<String>, onOpen: (Int) -> Un
     }
 }
 
-/** Los 7 días; hoy resaltado. */
+/**
+ * Horario resumido (iOS, Keyla 3 Dic 2026): «Hoy» arriba y luego los días seguidos con el mismo
+ * horario juntos («Lunes a viernes», «Sábado», «Todos los días»).
+ */
 @Composable
 private fun HoursSection(hours: List<DayHours>) {
     val today = HoursSummary.today()
+    val todayDay = hours.firstOrNull { it.day == today }
+    val groups = remember(hours) { BusinessPageLogic.hoursGroups(hours) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PlaceSectionTitle("Horario")
         Column(
@@ -384,18 +562,21 @@ private fun HoursSection(hours: List<DayHours>) {
                     contentDescription = "Horario. ${HoursSummary.nowText(hours)}. ${HoursSummary.text(hours)}"
                 }.testTag("businessHours"),
         ) {
-            hours.sortedBy { it.day }.forEach { d ->
-                val isToday = d.day == today
-                Row(
-                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 42.dp)
-                        .background(if (isToday) BuddyColor.Salvia100 else Color.Transparent).padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val weight = if (isToday) FontWeight.Bold else FontWeight.Normal
-                    Text(BusinessPageLogic.dayLabel(d.day, today), fontSize = 14.sp, fontWeight = weight,
+            todayDay?.let { t ->
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 46.dp).background(Color(0xFFE3F0E6)).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(BusinessPageLogic.dayLabel(t.day, today), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
                          color = BuddyColor.Verde900, modifier = Modifier.weight(1f))
-                    Text(BusinessPageLogic.dayHoursText(d), fontSize = 14.sp, fontWeight = weight,
-                         color = if (d.open) BuddyColor.Verde900 else BuddyColor.InkMuted)
+                    Text(BusinessPageLogic.dayHoursText(t), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+                }
+            }
+            groups.forEach { g ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFEFEEE8)))
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(g.label, fontSize = 14.sp, color = BuddyColor.InkMuted, modifier = Modifier.weight(1f))
+                    Text(g.value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                         color = if (g.open) BuddyColor.Verde900 else BuddyColor.InkMuted)
                 }
             }
         }

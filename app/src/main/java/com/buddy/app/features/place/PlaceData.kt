@@ -46,6 +46,10 @@ interface PlaceApi {
     @GET("places/{id}/visit-info")
     suspend fun visitInfo(@Path("id") spotId: String): VisitInfoResponse
 
+    /** Negocios que activaron «Lugar turístico» (migración 056). */
+    @GET("places/tourist-businesses")
+    suspend fun touristBusinesses(): TouristBusinessesPage
+
     /** Una publicación por su id (iOS fetchJourney): la abre una foto de viajero. */
     @GET("journeys/{id}")
     suspend fun journey(@Path("id") id: String): ApiJourney
@@ -97,6 +101,34 @@ data class VisitInfo(
     @SerialName("always_open") val alwaysOpen: Boolean? = null,
 ) {
     val hasFacts: Boolean get() = entryFee != null || walkMinutes != null || difficulty != null || bestTime != null
+
+    /** Entrada gratis: el texto dice «Gratis» o «Libre» (iOS VisitInfo.isFree). */
+    val isFree: Boolean get() {
+        val f = entryFee?.let { com.buddy.app.features.home.inicio.InicioRowsLogic.fold(it) } ?: return false
+        return f.contains("gratis") || f.contains("libre")
+    }
+}
+
+/** GET /places/tourist-businesses: negocios con «Lugar turístico» activado y su tipo. */
+@Serializable data class TouristBusinessesPage(val items: List<Item> = emptyList()) {
+    @Serializable data class Item(val id: String, val kind: String)
+}
+
+/**
+ * Negocios que también son lugar turístico (iOS fetchTouristBusinesses, Keyla 3 Dic 2026):
+ * id en minúsculas → tipo («Mirador»). Inicio los suma a «Lugares turísticos» con su tipo.
+ */
+object TouristBusinesses {
+    var kinds by mutableStateOf<Map<String, String>>(emptyMap()); private set
+
+    /** Si falla se queda lo último que se supo (vacío al principio). */
+    suspend fun load(services: PlaceServices) {
+        runCatching { services.place.touristBusinesses() }.onSuccess { page ->
+            kinds = page.items.associate { it.id.lowercase() to it.kind }
+        }
+    }
+
+    fun kind(spotId: String): String? = kinds[spotId.lowercase()]
 }
 
 @Serializable data class VisitStep(val title: String, val detail: String? = null)
@@ -118,6 +150,19 @@ data class SavedProduct(
     val spotId: String? = null, val name: String, val price: String? = null,
     val imageUrl: String? = null, val businessName: String? = null,
 )
+
+/** Acceso a la lista de lugares del Home (iOS SpotsStore.shared) desde las fichas. */
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface PlaceSpotsEntryPoint {
+    fun spots(): com.buddy.app.features.home.data.SpotsRepository
+}
+
+object PlaceSpots {
+    /** Los lugares de la zona que ya cargó Inicio (sin red: se usa lo guardado). */
+    fun flow(ctx: Context): kotlinx.coroutines.flow.StateFlow<List<ApiPlaceCard>> =
+        dagger.hilt.android.EntryPointAccessors.fromApplication(ctx.applicationContext, PlaceSpotsEntryPoint::class.java).spots().spots
+}
 
 /** Los servicios que usa la ficha, con el Retrofit de la app (sesión incluida). */
 class PlaceServices(retrofit: Retrofit) {
@@ -271,6 +316,11 @@ object PlaceNav {
         /** El mapa del destino (iOS TripDetailView). En la pila: un negocio tocado en el mapa abre
          *  su página encima, y volver regresa al mapa como estaba. */
         data class Map(val route: MapRoute) : Screen
+        /** El mapa con UN lugar ya elegido (iOS PlaceFocusMapScreen): lo abre el mapa pequeño de
+         *  «Cómo llegar»; volver o su tarjeta regresan a la ficha. */
+        data class FocusMap(val card: ApiPlaceCard) : Screen
+        /** Una lista de lugares encima de la ficha (iOS ListadoView): «¿Necesitas transporte?». */
+        data class Listado(val route: com.buddy.app.features.home.inicio.InicioNav.ListadoRoute) : Screen
     }
 
     /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta

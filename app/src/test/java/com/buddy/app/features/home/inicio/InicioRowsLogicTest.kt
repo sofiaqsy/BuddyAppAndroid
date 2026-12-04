@@ -113,4 +113,14 @@ class InicioRowsLogicTest {
     @Test fun origin_withoutLocation_isVillaRica() {
         assertEquals(InicioRowsLogic.VILLA_RICA_LAT to InicioRowsLogic.VILLA_RICA_LNG, InicioRowsLogic.origin(null, null, useMyCity = true))
     }
+
+    /** Negocios con «Lugar turístico» se suman al final de «Lugares turísticos», sin repetir (iOS 3fd4ed3). */
+    @Test fun withTouristBusinesses_appendsOnce() {
+        val mirador = ApiPlaceCard(id = "m", name = "Mirador", category = "Miradores")
+        val finca = ApiPlaceCard(id = "F1", name = "Finca con mirador", category = "Fincas")
+        val cafe = ApiPlaceCard(id = "c", name = "Café", category = "Cafeterías")
+        val kinds = mapOf("f1" to "Mirador", "m" to "Mirador")
+        assertEquals(listOf("m", "F1"), InicioRowsLogic.withTouristBusinesses(listOf(mirador), listOf(finca, cafe, mirador), kinds).map { it.id })
+        assertEquals(listOf("m"), InicioRowsLogic.withTouristBusinesses(listOf(mirador), listOf(finca, cafe), emptyMap()).map { it.id })
+    }
 }

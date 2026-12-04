@@ -136,7 +136,8 @@ fun PlaceGuideDetail(
                     }
                 }
             }
-            Row(
+            // Lugar turístico: sin «Cómo llegar» en ninguna ficha (iOS, Keyla 3 Dic 2026).
+            if (spot.categoryName !in com.buddy.app.features.home.inicio.InicioRowsViewModel.TOURIST_CATEGORIES) Row(
                 Modifier.height(40.dp).clip(RoundedCornerShape(50)).background(BuddyColor.Brand)
                     .clickable(onClick = onNavigate).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,

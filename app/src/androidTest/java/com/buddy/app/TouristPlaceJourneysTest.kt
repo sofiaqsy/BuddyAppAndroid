@@ -1,5 +1,7 @@
 package com.buddy.app
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,9 +64,11 @@ class TouristPlaceJourneysTest {
         rule.onAllNodesWithTag("touristCard").onFirst().performClick()
         waitFor("touristPlaceScreen", 5_000)
         rule.onAllNodesWithText("LUGAR TURÍSTICO", substring = true).onFirst().assertExists()
-        rule.onAllNodesWithText("Cómo llegar").onFirst().assertExists()
-        rule.onAllNodesWithText("Ubicación").onFirst().assertExists()
-        rule.onAllNodesWithTag("placeLocationCard").onFirst().assertExists()
+        // «A 3,1 km de Villa Rica», medido desde la plaza; sin «Ubicación» ni botón «Cómo llegar» (iOS, 3 Dic 2026).
+        rule.onAllNodesWithTag("touristFromTown").onFirst().assertExists()
+        assert(rule.onAllNodesWithText("Ubicación").fetchSemanticsNodes().isEmpty())
+        assert(rule.onAllNodesWithTag("placeLocationCard").fetchSemanticsNodes().isEmpty())
+        assert(rule.onAllNodesWithTag("touristDirections").fetchSemanticsNodes().isEmpty())
         tapTouristBack()
         waitGone("touristPlaceScreen")
         rule.onAllNodesWithTag("inicioSearch").onFirst().assertExists()
@@ -121,5 +126,38 @@ class TouristPlaceJourneysTest {
         rule.onAllNodesWithTag("placeCommunityUpload").fetchSemanticsNodes().let { assert(it.isEmpty()) }
         rule.onAllNodesWithTag("placeCommunityCard").onFirst().performClick()
         waitFor("publicationScreen", 15_000)
+    }
+
+    /** El mapa pequeño de «Cómo llegar» abre el mapa con el lugar elegido; el transporte, su
+     *  lista encima. Volver cierra cada capa. Solo abre pantallas: no guarda ni envía nada. */
+    @Test fun focusMap_andTransportList_openOverThePage() {
+        waitFor("inicioSearch")
+        val card = ApiPlaceCard(id = "00000000-0000-0000-0000-0000000000a1", name = "Finca El Mirador",
+                                destinationId = "d", destinationName = "Villa Rica", lat = -10.7290, lng = -75.2610, category = "Fincas")
+        val mashin = ApiPlaceCard(id = "t1", name = "Mashin", category = "Transporte con conductor", lat = -10.7352, lng = -75.2677)
+        rule.runOnUiThread { PlaceNav.open(PlaceNav.Screen.FocusMap(card)) }
+        waitFor("placeFocusMap", 10_000)
+        rule.onAllNodesWithText("Finca El Mirador").onFirst().assertExists()
+        rule.waitForIdle(); Thread.sleep(2_500)   // teselas del mapa
+        save("focus-map", rule.onRoot())
+        rule.onNode(hasContentDescription("Volver") and hasAnyAncestor(hasTestTag("placeFocusMap"))).performClick()
+        waitGone("placeFocusMap")
+
+        rule.runOnUiThread {
+            PlaceNav.open(PlaceNav.Screen.Listado(com.buddy.app.features.home.inicio.InicioNav.ListadoRoute(
+                "Transporte", "Para llegar a Finca El Mirador", null, listOf(mashin), eyebrow = "Tu visita")))
+        }
+        waitFor("listadoScreen", 10_000)
+        rule.onAllNodesWithText("Para llegar a Finca El Mirador").onFirst().assertExists()
+        rule.onAllNodesWithText("Mashin").onFirst().assertExists()
+        rule.waitForIdle()
+        save("transport-list", rule.onRoot())
+    }
+
+    private fun save(name: String, node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+        val image = node.captureToImage().asAndroidBitmap()
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        java.io.File(ctx.getExternalFilesDir(null), "$name.png").outputStream()
+            .use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

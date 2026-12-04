@@ -4,6 +4,7 @@ import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.data.model.FincasProduct
 import com.buddy.app.core.data.model.soles
 import com.buddy.app.features.business.DayHours
+import com.buddy.app.features.business.EntryInfo
 import com.buddy.app.features.business.HoursSummary
 import com.buddy.app.features.business.OfferUnits
 import com.buddy.app.features.businesschat.BizCard
@@ -32,10 +33,62 @@ object BusinessPageLogic {
 
     // ── Ficha del negocio ─────────────────────────────────────────────────
 
-    /** «CAFETERÍAS · VILLA RICA». */
-    fun eyebrow(card: ApiPlaceCard): String =
-        listOfNotNull(card.category, card.destinationName ?: "Villa Rica").filter { it.isNotBlank() }
+    /** «CAFETERÍAS · VILLA RICA»; con «Lugar turístico» activado, «LUGAR TURÍSTICO · MIRADOR». */
+    fun eyebrow(card: ApiPlaceCard, touristKind: String? = null): String {
+        if (touristKind != null) return "Lugar turístico · $touristKind".uppercase(esPE)
+        return listOfNotNull(card.category, card.destinationName ?: "Villa Rica").filter { it.isNotBlank() }
             .joinToString(" · ").uppercase(esPE)
+    }
+
+    /** «Lugar privado · te atiende Rosa» bajo el nombre de un negocio que es lugar turístico. */
+    fun privateChip(attendantName: String?): String =
+        attendantName?.takeIf { it.isNotBlank() }?.let { "Lugar privado · te atiende $it" } ?: "Lugar privado"
+
+    /**
+     * La entrada del recuadro sale siempre de la fila «Entrada» del negocio (una sola fuente,
+     * iOS touristEntryText): null sin entrada indicada; «Gratis» si no cobra; «Desde S/ 5.00».
+     */
+    fun touristEntryText(entry: EntryInfo?): String? {
+        val e = entry ?: return null
+        val from = e.fromPrice
+        if (!e.charges || from == null) return "Gratis"
+        return (if (e.rates.size > 1) "Desde " else "") + EntryInfo.money(from)
+    }
+
+    /** «Desde S/ 5.00» o «S/ 10.00» arriba de la tarjeta «Entrada». */
+    fun entryHeadline(e: EntryInfo): String =
+        e.fromPrice?.let { (if (e.rates.size > 1) "Desde " else "") + EntryInfo.money(it) } ?: "Gratis"
+
+    /** Negocios de transporte de la zona: la fila «¿Necesitas transporte?» abre su lista. */
+    fun transportPlaces(spots: List<ApiPlaceCard>): List<ApiPlaceCard> =
+        spots.filter { InicioRowsLogic.fold(it.category.orEmpty()).contains("transport") }
+
+    /** Una fila del horario resumido: «Lunes a viernes» · «8:00 a. m. – 6:00 p. m.». */
+    data class HoursGroup(val label: String, val value: String, val open: Boolean)
+
+    /**
+     * Horario resumido (iOS hoursSection, Keyla 3 Dic 2026): los días seguidos con el mismo
+     * horario juntos («Lunes a viernes», «Sábado y domingo», «Todos los días»).
+     */
+    fun hoursGroups(hours: List<DayHours>): List<HoursGroup> {
+        val days = hours.sortedBy { it.day }
+        val out = mutableListOf<HoursGroup>()
+        var i = 0
+        while (i < days.size) {
+            var j = i
+            while (j + 1 < days.size && dayHoursText(days[j + 1]) == dayHoursText(days[i])) j++
+            val first = DayHours.names[days[i].day]; val last = DayHours.names[days[j].day]
+            val label = when {
+                i == 0 && j == 6 -> "Todos los días"
+                i == j -> first
+                j == i + 1 -> "$first y ${last.lowercase(esPE)}"
+                else -> "$first a ${last.lowercase(esPE)}"
+            }
+            out.add(HoursGroup(label, dayHoursText(days[i]), days[i].open))
+            i = j + 1
+        }
+        return out
+    }
 
     /** «Abierto · cierra 8:00 p. m.» o «Cerrado · abre mañana 9:00 a. m.»; null sin horario de 7 días. */
     fun openText(

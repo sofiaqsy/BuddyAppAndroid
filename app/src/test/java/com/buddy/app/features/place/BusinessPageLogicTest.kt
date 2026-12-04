@@ -4,6 +4,7 @@ import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.data.model.FincasProduct
 import com.buddy.app.core.data.model.FincasProduct.Presentation
 import com.buddy.app.features.business.DayHours
+import com.buddy.app.features.business.EntryInfo
 import com.buddy.app.features.business.SpotInfo
 import com.buddy.app.features.businesschat.BusinessChatTarget
 import com.buddy.app.features.trips.map.ApiGalleryPhotoPage
@@ -182,5 +183,77 @@ class BusinessPageLogicTest {
         PlaceNav.closeAll()
         assertFalse(PlaceNav.isOpen)
         PlaceNav.back()   // vacía: no falla
+    }
+
+    // ── Negocio que también es lugar turístico, 3 Dic 2026 (iOS 3fd4ed3) ────
+
+    private fun week(vararg d: DayHours) = d.toList()
+
+    /** Horario resumido: los días seguidos con el mismo horario juntos. */
+    @Test fun hoursGroups_joinsEqualDays() {
+        val g = L.hoursGroups(week(
+            DayHours(0, true, 480, 1080), DayHours(1, true, 480, 1080), DayHours(2, true, 480, 1080),
+            DayHours(3, true, 480, 1080), DayHours(4, true, 480, 1080), DayHours(5, true, 540, 780), DayHours(6, false, 480, 1080)))
+        assertEquals(listOf("Lunes a viernes", "Sábado", "Domingo"), g.map { it.label })
+        assertEquals("8:00 a. m. – 6:00 p. m.", g[0].value)
+        assertEquals("Cerrado", g[2].value)
+        assertFalse(g[2].open)
+        assertEquals(listOf("Todos los días"), L.hoursGroups((0..6).map { DayHours(it, true, 480, 1080) }).map { it.label })
+        val weekend = L.hoursGroups((0..6).map { DayHours(it, it < 5, 480, 1080) })
+        assertEquals(listOf("Lunes a viernes", "Sábado y domingo"), weekend.map { it.label })
+    }
+
+    /** La entrada del recuadro sale de la fila «Entrada» del negocio (una sola fuente). */
+    @Test fun touristEntryText_fromTheBusinessEntry() {
+        assertNull(L.touristEntryText(null))
+        assertEquals("Gratis", L.touristEntryText(EntryInfo(charges = false)))
+        // «No cobra» manda aunque queden tarifas viejas guardadas.
+        assertEquals("Gratis", L.touristEntryText(EntryInfo(charges = false, rates = listOf(EntryInfo.Rate("Adultos", price = 10.0)))))
+        assertEquals("Gratis", L.touristEntryText(EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Todos", price = 0.0)))))
+        assertEquals("S/ 10.00", L.touristEntryText(EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Adultos", price = 10.0)))))
+        val two = EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Adultos", price = 10.0), EntryInfo.Rate("Niños", price = 5.0)))
+        assertEquals("Desde S/ 5.00", L.touristEntryText(two))
+        assertEquals("Desde S/ 5.00", L.entryHeadline(two))
+        assertEquals("Gratis", EntryInfo.money(0.0))
+    }
+
+    @Test fun touristTitle_eyebrowAndPrivateChip() {
+        val card = ApiPlaceCard(id = "s", name = "Finca", category = "Fincas", destinationName = "Villa Rica")
+        assertEquals("LUGAR TURÍSTICO · MIRADOR", L.eyebrow(card, touristKind = "Mirador"))
+        assertEquals("FINCAS · VILLA RICA", L.eyebrow(card))
+        assertEquals("Lugar privado · te atiende Rosa", L.privateChip("Rosa"))
+        assertEquals("Lugar privado", L.privateChip(null))
+        assertEquals("Lugar privado", L.privateChip(" "))
+    }
+
+    /** La lista de transporte: las categorías que dicen «transport», sin tildes ni mayúsculas. */
+    @Test fun transportPlaces_byCategory() {
+        val spots = listOf(
+            ApiPlaceCard(id = "a", name = "A", category = "Transporte con conductor"),
+            ApiPlaceCard(id = "b", name = "B", category = "TRANSPORTE"),
+            ApiPlaceCard(id = "c", name = "C", category = "Cafeterías"),
+            ApiPlaceCard(id = "d", name = "D"),
+        )
+        assertEquals(listOf("a", "b"), L.transportPlaces(spots).map { it.id })
+    }
+
+    /** Lo que manda buddy-core (publicSpotInfo): entrada, tipo turístico, referencia. */
+    @Test fun spotInfo_decodesEntryAndTouristKind() {
+        val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        val text = """{"reference":"A 200 m del puente","reach_modes":["auto","a pie"],"entry":{"charges":true,
+            "rates":[{"name":"Adultos","note":null,"price":10},{"name":"Niños","price":5.5}],"includes":["Guía"]},
+            "tourist_kind":"Mirador","about":null,"hours":null,"payment_methods":[],"tags":[],"attendant":null,"saved_by_me":false}"""
+        val info = json.decodeFromString(SpotInfo.serializer(), text)
+        assertEquals("Mirador", info.touristKind)
+        assertEquals("A 200 m del puente", info.reference)
+        assertEquals(listOf("auto", "a pie"), info.reachModes)
+        assertEquals(5.5, info.entry!!.fromPrice!!, 0.001)
+        assertEquals(listOf("Guía"), info.entry!!.includes)
+        // Sin la migración: nada de esto y la ficha es la de siempre.
+        val old = json.decodeFromString(SpotInfo.serializer(), """{"about":"Hola","saved_by_me":true}""")
+        assertNull(old.touristKind)
+        assertNull(old.entry)
+        // Sin cobro el servidor guarda { charges: false }.
+        assertFalse(json.decodeFromString(EntryInfo.serializer(), """{"charges":false}""").charges)
     }
 }

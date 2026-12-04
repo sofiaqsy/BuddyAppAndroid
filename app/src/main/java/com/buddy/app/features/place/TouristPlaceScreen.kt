@@ -3,15 +3,21 @@ package com.buddy.app.features.place
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import com.buddy.app.features.home.inicio.pullUp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,19 +73,19 @@ import com.buddy.app.core.designsystem.components.PhotoViewerDialog
 import com.buddy.app.core.designsystem.components.ViewerHeader
 import com.buddy.app.core.designsystem.components.ViewerPages
 import com.buddy.app.core.designsystem.components.photoSource
-import com.buddy.app.features.community.SeeAllPill
 import com.buddy.app.features.community.rememberMySession
-import com.buddy.app.features.home.inicio.plainDistance
 import com.buddy.app.features.home.inicio.pressable
 import com.buddy.app.features.trips.map.ApiGalleryVisit
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Lugar turístico · Ficha completa (iOS TouristPlaceView, Keyla 1-2 Dic 2026): foto grande,
- * datos de la visita, cómo llegar, ubicación, qué llevar, negocios de paso y fotos de
- * viajeros. Miradores, naturaleza y plaza abren esto; los negocios, su ficha. Las
- * secciones sin datos no se muestran.
+ * Lugar turístico · Ficha completa (iOS TouristPlaceView, Keyla 1-3 Dic 2026): foto grande y el
+ * cuerpo que sube sobre ella, datos de la visita, nota de entrada gratis, cómo llegar (con
+ * «¿Necesitas transporte?»), qué llevar, negocios de paso (con su entrada si cobran) y lo que
+ * dicen los viajeros. Sin «Ubicación» ni «Ve con un guía local» (Keyla, 3 Dic 2026).
+ * Miradores, naturaleza y plaza abren esto; los negocios, su ficha. Las secciones sin datos no
+ * se muestran.
  */
 @Composable
 fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (ApiPlaceCard) -> Unit) {
@@ -88,6 +93,7 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
     val services = rememberPlaceServices()
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val session by rememberMySession()
     val verified = session?.isVerified == true
     val spotId = card.id.lowercase()
@@ -96,22 +102,34 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
     var about by remember(spotId) { mutableStateOf<String?>(null) }
     var visits by remember(spotId) { mutableStateOf<List<ApiGalleryVisit>>(emptyList()) }
     var nearby by remember(spotId) { mutableStateOf<List<ApiPlaceCard>>(emptyList()) }
+    /** Negocios de «Cerca de aquí» que cobran su propia entrada: id → «Entrada S/ 10.00». */
+    var nearbyFees by remember(spotId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    /** El negocio real de «¿Necesitas transporte?»; sin uno, la fila no sale. */
+    var transport by remember(spotId) { mutableStateOf<ApiPlaceCard?>(null) }
     var viewerStart by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(spotId) {
         coroutineScope {
             launch { visit = runCatching { services.place.visitInfo(spotId).info }.getOrNull() }
-            launch {
-                val dest = card.destinationId ?: return@launch
-                about = runCatching { services.matching.places(dest) }.getOrNull()
-                    ?.firstOrNull { it.id.lowercase() == spotId }?.description?.takeIf { it.isNotBlank() }
-            }
-            launch {
-                val la = card.lat ?: return@launch; val lo = card.lng ?: return@launch
-                val cards = runCatching { services.home.placeShares(limit = 12, lat = la, lng = lo).items }.getOrNull().orEmpty()
-                nearby = TouristPlaceLogic.nearby(card, cards)
-            }
             launch { SpotSaves.load(services, spotId) }
+            val dest = async {
+                val id = card.destinationId ?: return@async emptyList()
+                runCatching { services.matching.places(id) }.getOrNull().orEmpty()
+            }
+            val around = async {
+                val la = card.lat ?: return@async emptyList()
+                val lo = card.lng ?: return@async emptyList()
+                runCatching { services.home.placeShares(limit = 12, lat = la, lng = lo).items }.getOrNull().orEmpty()
+            }
+            val destPlaces = dest.await()
+            about = destPlaces.firstOrNull { it.id.lowercase() == spotId }?.description?.takeIf { it.isNotBlank() }
+            val cards = around.await()
+            transport = TouristPlaceLogic.transport(cards, destPlaces, card.destinationName)
+            nearby = TouristPlaceLogic.nearby(card, cards)
+            // ¿Cuáles de esos negocios cobran entrada? (en paralelo, máx. 6)
+            nearbyFees = nearby.map { n ->
+                async { TouristPlaceLogic.nearbyFee(runCatching { services.business.spotInfo(n.id.lowercase()) }.getOrNull()?.entry)?.let { n.id to it } }
+            }.awaitAll().filterNotNull().toMap()
         }
     }
     // La galería se vuelve a pedir al publicar una foto aquí o en «Ver N».
@@ -121,13 +139,17 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
 
     val photos = remember(card, visits) { TouristPlaceLogic.heroPhotos(card, visits) }
     val pager = rememberPagerState { photos.size.coerceAtLeast(1) }
+    val scroll = rememberScrollState()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    /** Dónde empieza «Cerca de aquí» dentro de la página: «Ver cuáles» baja hasta ahí. */
+    var nearbyTop by remember { mutableStateOf(0) }
+    val openCommunity = { PlaceNav.openCommunity(PlaceNav.CommunityRoute(spotId, card.name, verified)) }
 
-    Box(Modifier.fillMaxSize().background(Color.White).testTag("touristPlaceScreen")) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("touristPlaceList")) {
+    Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).testTag("touristPlaceScreen")) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("touristPlaceList")) {
             // ── Foto grande ─────────────────────────────────────────────────
-            Box(Modifier.fillMaxWidth().height(360.dp).background(BuddyColor.Arena)) {
+            Box(Modifier.fillMaxWidth().height(330.dp).background(BuddyColor.Arena)) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { i ->
                     val url = photos.getOrNull(i)
                     if (url != null) {
@@ -138,46 +160,52 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
                     }
                 }
                 if (photos.size > 1) {
+                    // Sobre la parte de la foto que el cuerpo no tapa.
                     Text("${pager.currentPage + 1} / ${photos.size} fotos", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                          color = Color.White,
-                         modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp)
+                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 44.dp)
                              .background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
 
+            // El cuerpo sube sobre la foto con las esquinas de arriba redondas, como en el diseño.
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 40.dp + bottomInset),
-                verticalArrangement = Arrangement.spacedBy(28.dp),
+                Modifier.fillMaxWidth().pullUp(28.dp)
+                    .background(BuddyColor.Lienzo, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 40.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(30.dp),
             ) {
                 TitleBlock(card, visit)
-                visit?.takeIf { it.hasFacts }?.let { FactsGrid(it) }
+                visit?.takeIf { it.hasFacts }?.let { TouristFactsGrid(it) }
+                visit?.takeIf { it.isFree }?.let {
+                    FreeEntryNote(someNearbyCharge = nearbyFees.isNotEmpty(), onSeeWhich = {
+                        val bar = with(density) { (topInset + 60.dp).roundToPx() }
+                        scope.launch { scroll.animateScrollTo((nearbyTop - bar).coerceAtLeast(0)) }
+                    })
+                }
                 about?.let { text ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaceSectionTitle("Sobre el lugar")
                         Text(text, fontSize = 15.sp, color = BuddyColor.Ink, lineHeight = 21.sp)
                     }
                 }
-                if (TouristPlaceLogic.showsHowToGet(visit)) HowToGet(card, visit!!)
-                if (card.lat != null && card.lng != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PlaceSectionTitle("Ubicación")
-                        PlaceLocationCard(card)
-                    }
+                visit?.let { v ->
+                    TouristHowToGet(v, card.name, eyebrow = "PASO A PASO", signalAnswer = false,
+                                    onTransport = transport?.let { t -> { onOpenPlace(t) } })
                 }
-                visit?.takeIf { it.bring.isNotEmpty() || it.safetyNote != null }?.let { BringSection(it) }
-                if (nearby.isNotEmpty()) NearbySection(card, nearby, onOpenPlace)
+                visit?.let { TouristBring(it) }
+                if (nearby.isNotEmpty()) {
+                    NearbySection(card, nearby, nearbyFees, onOpenPlace,
+                                  Modifier.onGloballyPositioned { nearbyTop = it.positionInRoot().y.toInt() + scroll.value })
+                }
                 // Sin fotos y sin poder subir no queda nada que mostrar: la sección no sale.
                 if (TouristPlaceLogic.withPhoto(visits).isNotEmpty() || verified) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            PlaceSectionTitle("Fotos de viajeros", eyebrow = "COMUNIDAD", modifier = Modifier.weight(1f))
-                            if (TouristPlaceLogic.showsSeeAll(visits, verified)) {
-                                val posts = TouristPlaceLogic.withPhoto(visits).size
-                                SeeAllPill(onClick = { PlaceNav.openCommunity(PlaceNav.CommunityRoute(spotId, card.name, verified)) },
-                                           label = "Ver las $posts publicaciones de viajeros", title = "Ver $posts")
-                            }
-                        }
-                        CommunityPhotoRow(visits = visits, spotId = spotId, canUpload = verified)
+                        val posts = TouristPlaceLogic.withPhoto(visits).size
+                        SectionHeader("Lo que dicen los viajeros", eyebrow = "COMUNIDAD",
+                                      link = if (posts > 3) "Ver $posts" else null,
+                                      linkLabel = "Ver las $posts publicaciones de viajeros", onLink = openCommunity)
+                        CommunityPhotoRow(visits = visits, spotId = spotId, canUpload = verified, grid = true, onOpenAll = openCommunity)
                     }
                 }
                 visit?.reviewedAt?.let {
@@ -232,13 +260,15 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
 
 @Composable
 private fun TitleBlock(card: ApiPlaceCard, visit: VisitInfo?) {
-    val ctx = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(TouristPlaceLogic.eyebrow(card), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp,
              color = BuddyColor.Terracota600)
-        Text(card.name, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900, lineHeight = 33.sp,
+        Text(card.name, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
+             color = BuddyColor.Verde900, lineHeight = 35.sp,
              modifier = Modifier.semantics { heading() }.testTag("touristName"))
-        Text(TouristPlaceLogic.locationText(plainDistance(card)), fontSize = 14.sp, color = BuddyColor.InkMuted)
+        // «A 3,1 km de Villa Rica», en línea recta desde la plaza (no desde quien mira).
+        Text(TouristPlaceLogic.locationText(card), fontSize = 14.sp, color = BuddyColor.InkMuted,
+             modifier = Modifier.testTag("touristFromTown"))
         TouristPlaceLogic.hoursLine(visit)?.let { (open, text) ->
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -246,111 +276,38 @@ private fun TitleBlock(card: ApiPlaceCard, visit: VisitInfo?) {
                 Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (open) BuddyColor.Success else BuddyColor.InkMuted)
             }
         }
-        if (card.lat != null && card.lng != null) {
-            Box(Modifier.padding(top = 6.dp).pressable { openDirections(ctx, card) }
-                    .semantics(mergeDescendants = true) {}.testTag("touristDirections")) {
-                Row(Modifier.height(48.dp).background(BuddyColor.Verde900, CircleShape).padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BuddyIcon(BuddyIconName.ComoLlegar, size = 18.dp, color = Color.White, duotone = false)
-                    Text("Cómo llegar", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                }
-            }
-        }
     }
 }
 
-/** Entrada, caminata, dificultad y mejor momento en dos columnas. */
+/** «Cerca de aquí · DE PASO»: negocios a 1 km o menos, con la distancia desde el lugar y su entrada si cobran. */
 @Composable
-private fun FactsGrid(v: VisitInfo) {
-    Column(Modifier.testTag("touristFacts"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TouristPlaceLogic.facts(v).chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (label, value) ->
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().background(BuddyColor.Hueso, RoundedCornerShape(14.dp)).padding(14.dp)
-                            .semantics(mergeDescendants = true) {},
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(label, fontSize = 12.sp, color = BuddyColor.InkMuted)
-                        Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-/** «Cómo llegar · PASO A PASO»: pasos numerados y, al final, el lugar con la señal de celular. */
-@Composable
-private fun HowToGet(card: ApiPlaceCard, v: VisitInfo) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PlaceSectionTitle("Cómo llegar", eyebrow = "PASO A PASO")
-        Column(
-            Modifier.fillMaxWidth().background(BuddyColor.Hueso, RoundedCornerShape(18.dp)).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            v.steps.forEachIndexed { i, s ->
-                Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(28.dp).background(BuddyColor.Verde900, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
-                        s.detail?.let { Text(it, fontSize = 13.sp, color = BuddyColor.InkMuted) }
-                    }
-                }
-            }
-            Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-                    BuddyIcon(BuddyIconName.Distancia, size = 20.dp, color = BuddyColor.Terracota600, duotone = false)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(card.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
-                    v.hasSignal?.let {
-                        Text(if (it) "Hay señal de celular" else "No hay señal de celular", fontSize = 13.sp, color = BuddyColor.InkMuted)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BringSection(v: VisitInfo) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PlaceSectionTitle("Qué llevar")
-        if (v.bring.isNotEmpty()) OutlineTags(v.bring)
-        v.safetyNote?.let { note ->
-            Row(
-                Modifier.fillMaxWidth().background(BuddyColor.Terracota50, RoundedCornerShape(14.dp)).padding(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(Icons.Outlined.WarningAmber, null, tint = BuddyColor.Terracota600, modifier = Modifier.size(20.dp))
-                Text(note, fontSize = 14.sp, color = BuddyColor.Ink)
-            }
-        }
-    }
-}
-
-/** «Cerca de aquí · DE PASO»: negocios a 1 km o menos, con la distancia desde el lugar. */
-@Composable
-private fun NearbySection(card: ApiPlaceCard, nearby: List<ApiPlaceCard>, onOpenPlace: (ApiPlaceCard) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun NearbySection(card: ApiPlaceCard, nearby: List<ApiPlaceCard>, fees: Map<String, String>,
+                          onOpenPlace: (ApiPlaceCard) -> Unit, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PlaceSectionTitle("Cerca de aquí", eyebrow = "DE PASO")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(Modifier.bleed(20.dp), contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(nearby, key = { it.id }) { n ->
                 Column(
-                    Modifier.width(150.dp).pressable { onOpenPlace(n) }.semantics(mergeDescendants = true) {}.testTag("nearbyCard"),
+                    Modifier.width(168.dp).pressable { onOpenPlace(n) }.semantics(mergeDescendants = true) {}.testTag("nearbyCard"),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.size(150.dp, 110.dp).clip(RoundedCornerShape(14.dp)).background(BuddyColor.Arena)) {
+                    Box(Modifier.size(168.dp, 110.dp).clip(RoundedCornerShape(16.dp)).background(BuddyColor.Arena)) {
                         AsyncImage(model = n.coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
-                    Text(n.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900,
+                    Text(n.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900,
                          maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TouristPlaceLogic.nearbySubtitle(card, n), fontSize = 12.sp, color = BuddyColor.InkMuted,
                          maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Precio de entrada del negocio, si cobra (Keyla, 3 Dic 2026).
+                    fees[n.id]?.let { fee ->
+                        Row(Modifier.background(TouristTone.FeeBg, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("nearbyFee"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.ConfirmationNumber, null, tint = TouristTone.FeeText, modifier = Modifier.size(14.dp))
+                            Text(fee, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TouristTone.FeeText, maxLines = 1)
+                        }
+                    }
                 }
             }
         }

@@ -2,8 +2,10 @@ package com.buddy.app.features.place
 
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.features.business.DayHours
+import com.buddy.app.features.business.EntryInfo
 import com.buddy.app.features.business.HoursSummary
 import com.buddy.app.features.home.inicio.InicioRowsViewModel
+import com.buddy.app.features.matching.data.ApiPlace
 import com.buddy.app.features.trips.map.ApiGalleryVisit
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -27,7 +29,8 @@ object TouristPlaceLogic {
 
     fun difficultyLabel(d: String): String = when (d) {
         "facil" -> "Fácil"
-        "moderada" -> "Moderada"
+        // «Media», como el panel del negocio (iOS 6952e09, Keyla 3 Dic 2026).
+        "moderada" -> "Media"
         "dificil" -> "Difícil"
         else -> d.replaceFirstChar { it.titlecase(Locale("es", "PE")) }
     }
@@ -87,9 +90,49 @@ object TouristPlaceLogic {
     fun nearbySubtitle(place: ApiPlaceCard, n: ApiPlaceCard): String =
         listOfNotNull(n.category?.takeIf { it.isNotEmpty() }, metersFrom(place, n)?.let(::distanceText)).joinToString(" · ")
 
-    /** «Villa Rica, Oxapampa, Pasco», con la distancia delante cuando se sabe. */
-    fun locationText(distance: String?): String =
-        listOfNotNull(distance, "Villa Rica, Oxapampa, Pasco").joinToString(" · ")
+    /** La Plaza de Villa Rica: de aquí se mide «A 3,1 km de Villa Rica». */
+    const val PLAZA_LAT = -10.7352237533628
+    const val PLAZA_LNG = -75.267688035965
+
+    /**
+     * «A 3,1 km de Villa Rica», en línea recta desde la plaza (no desde quien mira, iOS
+     * fromTown, Keyla 3 Dic 2026). A menos de 300 m, o sin coordenadas, «Villa Rica».
+     */
+    fun fromTown(card: ApiPlaceCard): String {
+        val la = card.lat ?: return "Villa Rica"; val lo = card.lng ?: return "Villa Rica"
+        val m = meters(la, lo, PLAZA_LAT, PLAZA_LNG)
+        if (m < 300) return "Villa Rica"
+        val d = if (m < 1000) "${(m / 100).roundToInt() * 100} m"
+                else String.format(Locale.US, "%.1f km", m / 1000).replace('.', ',')
+        return "A $d de Villa Rica"
+    }
+
+    /** «A 3,1 km de Villa Rica · Oxapampa, Pasco» bajo el nombre. */
+    fun locationText(card: ApiPlaceCard): String = "${fromTown(card)} · Oxapampa, Pasco"
+
+    /** «Entrada S/ 10.00» o «Entrada desde S/ 5.00» en un negocio de «Cerca de aquí» que cobra. */
+    fun nearbyFee(entry: EntryInfo?): String? {
+        val e = entry?.takeIf { it.charges } ?: return null
+        val from = e.fromPrice ?: return null
+        return "Entrada " + (if (e.rates.size > 1) "desde " else "") + EntryInfo.money(from)
+    }
+
+    val TRANSPORT_CATEGORIES = listOf("Transporte con conductor", "Transporte", "Alquiler de vehículos")
+
+    /**
+     * El negocio de «¿Necesitas transporte?»: el primero de transporte entre los de la zona;
+     * si no hay, uno de los lugares del destino (un transporte sin fotos de viajeros no sale
+     * en la lista de cerca). null = no hay y la fila no sale.
+     */
+    fun transport(around: List<ApiPlaceCard>, destPlaces: List<ApiPlace>, destName: String?): ApiPlaceCard? {
+        around.firstOrNull { it.category in TRANSPORT_CATEGORIES }?.let { return it }
+        val p = destPlaces.firstOrNull { it.placeCategory?.name in TRANSPORT_CATEGORIES } ?: return null
+        return ApiPlaceCard(
+            id = p.id.lowercase(), name = p.name, destinationId = p.destinationId, destinationName = destName,
+            lat = p.lat, lng = p.lng, coverUrl = p.coverUrl, coverUrls = listOfNotNull(p.coverUrl),
+            category = p.placeCategory?.name,
+        )
+    }
 
     fun eyebrow(card: ApiPlaceCard): String = "LUGAR TURÍSTICO · ${(card.category ?: "").uppercase(Locale("es", "PE"))}"
 

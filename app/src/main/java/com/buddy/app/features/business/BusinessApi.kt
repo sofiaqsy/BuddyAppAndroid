@@ -83,12 +83,35 @@ interface BusinessApi {
     @SerialName("payment_methods") val paymentMethods: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val attendant: Attendant? = null,
+    /** Dirección o referencia de la ubicación (Mi negocio · Ubicación). */
+    val reference: String? = null,
+    @SerialName("reach_modes") val reachModes: List<String> = emptyList(),
+    /** Entrada que se paga al llegar (Keyla, 3 Dic 2026); null = el negocio no la indicó. */
+    val entry: EntryInfo? = null,
+    /** Negocio que también es lugar turístico (migración 056): su tipo («Mirador»); null = no lo es. */
+    @SerialName("tourist_kind") val touristKind: String? = null,
 ) {
     @Serializable data class Attendant(
         val name: String? = null,
         val note: String? = null,
         @SerialName("reply_time") val replyTime: String? = null,
     )
+}
+
+/** Entrada de un negocio (spot.entry, iOS EntryInfo): tarifas que se pagan al llegar. */
+@Serializable data class EntryInfo(
+    val charges: Boolean = false,
+    val rates: List<Rate> = emptyList(),
+    val includes: List<String> = emptyList(),
+) {
+    @Serializable data class Rate(val name: String = "", val note: String? = null, val price: Double = 0.0)
+
+    /** «Desde S/ 5» = la tarifa más baja mayor que cero; null si todas son 0. */
+    val fromPrice: Double? get() = rates.map { it.price }.filter { it > 0 }.minOrNull()
+
+    companion object {
+        fun money(v: Double): String = if (v == 0.0) "Gratis" else String.format(java.util.Locale.US, "S/ %.2f", v)
+    }
 }
 
 /** Textos del horario, iguales a iOS HoursSummary. */

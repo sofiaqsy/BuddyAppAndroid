@@ -451,9 +451,9 @@ fun BuddyRoot() {
         place.stack.forEachIndexed { i, screen ->
             androidx.compose.runtime.key(i, screen) {
                 val fondo = when (screen) {
-                    is com.buddy.app.features.place.PlaceNav.Screen.Tourist -> androidx.compose.ui.graphics.Color.White
                     is com.buddy.app.features.place.PlaceNav.Screen.Chat,
                     is com.buddy.app.features.place.PlaceNav.Screen.Traveler -> BuddyColor.Canvas
+                    is com.buddy.app.features.place.PlaceNav.Screen.Listado -> BuddyColor.Hueso
                     else -> BuddyColor.Lienzo
                 }
                 // Las de abajo siguen armadas (volver las deja como estaban), pero TalkBack solo lee la de arriba.
@@ -513,11 +513,23 @@ fun BuddyRoot() {
                                 },
                                 onBack = { place.back() },
                             )
+                        // El mapa con el lugar elegido (mapa pequeño de «Cómo llegar»).
+                        is com.buddy.app.features.place.PlaceNav.Screen.FocusMap ->
+                            com.buddy.app.features.home.inicio.PlaceFocusMapScreen(card = screen.card, onClose = { place.back() })
+                        // «¿Necesitas transporte?»: la lista encima de la ficha; volver regresa a ella.
+                        is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
+                            com.buddy.app.features.home.inicio.ListadoScreen(
+                                route = screen.route,
+                                onClose = { place.back() },
+                                onOpenPlace = abrirLugar,
+                                onOpenSearch = { place.back() },
+                            )
                     }
                 }
                 Box(Modifier.fillMaxSize().background(fondo).pointerInput(Unit) {}
                         .semantics { if (tapada) invisibleToUser() }) {
-                    if (screen is com.buddy.app.features.place.PlaceNav.Screen.Map) {
+                    if (screen is com.buddy.app.features.place.PlaceNav.Screen.Map ||
+                        screen is com.buddy.app.features.place.PlaceNav.Screen.FocusMap) {
                         // Mapa: el arrastre del borde lo haría el mapa (se desplaza con el dedo),
                         // así que aquí solo el volver del sistema.
                         androidx.activity.compose.BackHandler { place.back() }

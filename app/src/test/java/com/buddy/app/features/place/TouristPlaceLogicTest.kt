@@ -2,6 +2,8 @@ package com.buddy.app.features.place
 
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.features.business.DayHours
+import com.buddy.app.features.business.EntryInfo
+import com.buddy.app.features.matching.data.ApiPlace
 import com.buddy.app.features.trips.map.ApiGalleryPhotoPage
 import com.buddy.app.features.trips.map.ApiGalleryVisit
 import kotlinx.serialization.json.Json
@@ -41,7 +43,8 @@ class TouristPlaceLogicTest {
         assertEquals(listOf("Entrada" to "S/ 3 adultos", "Dificultad" to "Fácil", "Mejor momento" to "Mañana"), TouristPlaceLogic.facts(v))
         assertEquals("Caminata" to "10 min", TouristPlaceLogic.facts(VisitInfo(walkMinutes = 10)).single())
         assertFalse(VisitInfo().hasFacts)
-        assertEquals("Moderada", TouristPlaceLogic.difficultyLabel("moderada"))
+        // «Media», como el panel del negocio (iOS 6952e09).
+        assertEquals("Media", TouristPlaceLogic.difficultyLabel("moderada"))
         assertEquals("Difícil", TouristPlaceLogic.difficultyLabel("dificil"))
         assertEquals("Extrema", TouristPlaceLogic.difficultyLabel("extrema"))
     }
@@ -84,8 +87,8 @@ class TouristPlaceLogicTest {
 
     @Test fun texts_likeIos() {
         assertEquals("LUGAR TURÍSTICO · PLAZA Y CENTRO", TouristPlaceLogic.eyebrow(place))
-        assertEquals("463 m · Villa Rica, Oxapampa, Pasco", TouristPlaceLogic.locationText("463 m"))
-        assertEquals("Villa Rica, Oxapampa, Pasco", TouristPlaceLogic.locationText(null))
+        assertEquals("Villa Rica · Oxapampa, Pasco",
+                     TouristPlaceLogic.locationText(place.copy(lat = TouristPlaceLogic.PLAZA_LAT, lng = TouristPlaceLogic.PLAZA_LNG)))
         assertEquals("Plaza de Villa Rica en Villa Rica: https://maps.google.com/?q=-10.7368955,-75.2714488",
                      TouristPlaceLogic.shareText(place))
         assertEquals("Plaza de Villa Rica en Villa Rica", TouristPlaceLogic.shareText(place.copy(lat = null)))
@@ -124,5 +127,52 @@ class TouristPlaceLogicTest {
         assertEquals("S/ 3", v.entryFee); assertEquals(10, v.walkMinutes); assertEquals(true, v.alwaysOpen)
         assertEquals(VisitStep("Desde la plaza"), v.steps.single()); assertEquals(true, v.hasSignal)
         assertNull(json.decodeFromString(VisitInfoResponse.serializer(), """{"info":null}""").info)
+    }
+
+    // ── Ficha turística, 3 Dic 2026 (iOS 3fd4ed3) ───────────────────────────
+
+    private fun atNorth(deg: Double) = place.copy(lat = TouristPlaceLogic.PLAZA_LAT + deg, lng = TouristPlaceLogic.PLAZA_LNG)
+
+    /** «A 3,1 km de Villa Rica», en línea recta desde la plaza; cerca de ella o sin coordenadas, «Villa Rica». */
+    @Test fun fromTown_measuredFromThePlaza() {
+        assertEquals("Villa Rica", TouristPlaceLogic.fromTown(atNorth(0.0)))
+        assertEquals("Villa Rica", TouristPlaceLogic.fromTown(atNorth(0.0026)))        // ≈ 289 m
+        assertEquals("A 500 m de Villa Rica", TouristPlaceLogic.fromTown(atNorth(0.0045))) // ≈ 500 m, de 100 en 100
+        assertEquals("A 3,1 km de Villa Rica", TouristPlaceLogic.fromTown(atNorth(0.028))) // ≈ 3,1 km, con coma
+        assertEquals("Villa Rica", TouristPlaceLogic.fromTown(place.copy(lat = null)))
+        assertEquals("A 3,1 km de Villa Rica · Oxapampa, Pasco", TouristPlaceLogic.locationText(atNorth(0.028)))
+    }
+
+    /** Entrada gratis: el texto dice «Gratis» o «Libre», sin importar tildes ni mayúsculas. */
+    @Test fun isFree_fromTheEntryText() {
+        assertTrue(VisitInfo(entryFee = "Gratis").isFree)
+        assertTrue(VisitInfo(entryFee = "LIBRE acceso").isFree)
+        assertFalse(VisitInfo(entryFee = "S/ 3 adultos").isFree)
+        assertFalse(VisitInfo().isFree)
+    }
+
+    /** El precio en «Cerca de aquí» solo si el negocio cobra y tiene un precio mayor que cero. */
+    @Test fun nearbyFee_onlyWhenItCharges() {
+        val one = EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Adultos", price = 10.0)))
+        assertEquals("Entrada S/ 10.00", TouristPlaceLogic.nearbyFee(one))
+        val two = EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Niños", price = 0.0), EntryInfo.Rate("Adultos", price = 5.0)))
+        assertEquals("Entrada desde S/ 5.00", TouristPlaceLogic.nearbyFee(two))
+        assertNull(TouristPlaceLogic.nearbyFee(one.copy(charges = false)))
+        assertNull(TouristPlaceLogic.nearbyFee(EntryInfo(charges = true, rates = listOf(EntryInfo.Rate("Todos", price = 0.0)))))
+        assertNull(TouristPlaceLogic.nearbyFee(null))
+    }
+
+    /** «¿Necesitas transporte?»: el primero de la zona; si no, uno del destino; si no hay, nada. */
+    @Test fun transport_aroundFirst_thenDestination() {
+        val taxi = ApiPlaceCard(id = "t", name = "Taxi", category = "Transporte con conductor")
+        val cafe = ApiPlaceCard(id = "c", name = "Café", category = "Cafeterías")
+        assertEquals("t", TouristPlaceLogic.transport(listOf(cafe, taxi), emptyList(), "Villa Rica")?.id)
+        val dest = listOf(ApiPlace(id = "ABC", name = "Autos VR", lat = -10.7, lng = -75.2, destinationId = "d",
+                                   coverUrl = "https://x/a.jpg", placeCategory = ApiPlace.PlaceCategoryRef("Alquiler de vehículos")))
+        val fromDest = TouristPlaceLogic.transport(listOf(cafe), dest, "Villa Rica")!!
+        assertEquals("abc", fromDest.id)
+        assertEquals("Alquiler de vehículos", fromDest.category)
+        assertEquals("Villa Rica", fromDest.destinationName)
+        assertNull(TouristPlaceLogic.transport(listOf(cafe), emptyList(), "Villa Rica"))
     }
 }

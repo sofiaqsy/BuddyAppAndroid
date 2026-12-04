@@ -146,7 +146,7 @@ fun ListadoScreen(
 
 /** La fila del pin elegido, abajo del mapa; se queda la última mientras se va. */
 @Composable
-private fun SelectedPlace(card: ApiPlaceCard?, modifier: Modifier, onOpen: (ApiPlaceCard) -> Unit) {
+internal fun SelectedPlace(card: ApiPlaceCard?, modifier: Modifier, onOpen: (ApiPlaceCard) -> Unit) {
     val last = remember { mutableStateOf(card) }
     if (card != null) last.value = card
     AnimatedVisibility(card != null, modifier, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -185,7 +185,7 @@ internal fun ListadoCard(card: ApiPlaceCard) {
 
 /** Mapa del listado: los mismos pines del mapa del destino; tocar uno muestra su fila abajo. */
 @Composable
-private fun ListadoMap(places: List<ApiPlaceCard>, selectedId: String?, onTapPin: (String) -> Unit, onTapEmpty: () -> Unit) {
+internal fun ListadoMap(places: List<ApiPlaceCard>, selectedId: String?, onTapPin: (String) -> Unit, onTapEmpty: () -> Unit) {
     val withCoords = remember(places) { places.filter { it.lat != null && it.lng != null } }
     val mapRef = remember { mutableStateOf<MapView?>(null) }
     // El encuadre se hace una vez por lista (al filtrar), no al elegir un pin.
@@ -239,4 +239,25 @@ private fun ListadoMap(places: List<ApiPlaceCard>, selectedId: String?, onTapPin
             map.invalidate()
         },
     )
+}
+
+/**
+ * El mapa del listado con UN lugar ya elegido: su pin con nombre y su tarjeta abajo (iOS
+ * PlaceFocusMapScreen, Keyla 3 Dic 2026). Lo abre el mapa pequeño de «Cómo llegar» en la
+ * ficha; volver o tocar la tarjeta regresan a la ficha.
+ */
+@Composable
+fun PlaceFocusMapScreen(card: ApiPlaceCard, onClose: () -> Unit) {
+    var selectedId by remember(card.id) { mutableStateOf<String?>(card.id) }
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val places = remember(card) { listOf(card) }
+    Box(Modifier.fillMaxSize().testTag("placeFocusMap")) {
+        ListadoMap(places, selectedId, onTapPin = { id -> selectedId = if (selectedId == id) null else id },
+                   onTapEmpty = { selectedId = null })
+        CircleBackButton(onClose, label = "Volver", modifier = Modifier.padding(start = HomeEdge - 4.dp, top = top + 8.dp))
+        SelectedPlace(places.firstOrNull { it.id == selectedId },
+                      Modifier.align(Alignment.BottomCenter).padding(start = HomeEdge, end = HomeEdge, bottom = HomeEdge + bottom),
+                      onOpen = { onClose() })
+    }
 }

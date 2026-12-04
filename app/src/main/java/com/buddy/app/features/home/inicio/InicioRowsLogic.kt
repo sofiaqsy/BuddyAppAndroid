@@ -95,6 +95,15 @@ object InicioRowsLogic {
         // Cerca es distancia: los que solo entregan aquí no van (iOS).
         local.filter { (it.distanceMeters ?: Int.MAX_VALUE) <= NEARBY_RADIUS_METERS && it.delivers != true }.sortedBy { it.distanceMeters ?: Int.MAX_VALUE }.take(10)
 
+    /**
+     * «Lugares turísticos» con los negocios que activaron «Lugar turístico» al final, sin
+     * repetir (iOS touristPlaces, Keyla 3 Dic 2026). [kinds]: id en minúsculas → tipo.
+     */
+    fun withTouristBusinesses(base: List<ApiPlaceCard>, local: List<ApiPlaceCard>, kinds: Map<String, String>): List<ApiPlaceCard> {
+        val seen = base.map { it.id.lowercase() }.toMutableSet()
+        return base + local.filter { kinds.containsKey(it.id.lowercase()) && seen.add(it.id.lowercase()) }
+    }
+
     fun categoryName(c: ApiPlaceCard): String {
         val cat = c.category?.trim().orEmpty()
         return cat.ifEmpty { "Otros lugares" }

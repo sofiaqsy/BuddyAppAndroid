@@ -237,7 +237,13 @@ data class ApiPlace(
     @SerialName("place_type") val placeType: String? = null,
     /** «Sobre el lugar» de la ficha turística (iOS APIPlace.description). */
     val description: String? = null,
-)
+    @SerialName("destination_id") val destinationId: String? = null,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    /** Categoría del lugar («Transporte», «Guías y actividades»), como iOS APIPlace.placeCategory. */
+    @SerialName("place_category") val placeCategory: PlaceCategoryRef? = null,
+) {
+    @Serializable data class PlaceCategoryRef(val name: String, val icon: String? = null)
+}
 
 @Serializable
 data class ApiBuddyOffer(

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,7 +55,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +100,7 @@ internal fun PlaceSectionTitle(title: String, eyebrow: String? = null, modifier:
         if (eyebrow != null) {
             Text(eyebrow, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = BuddyColor.Terracota600)
         }
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900,
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, color = BuddyColor.Verde900,
              modifier = Modifier.semantics { heading() })
     }
 }
@@ -171,7 +176,7 @@ internal fun PlaceLocationCard(card: ApiPlaceCard) {
 
 /** Mapa fijo de 600 m alrededor del lugar: no se mueve ni roba el desplazamiento de la ficha. */
 @Composable
-private fun SmallPinMap(card: ApiPlaceCard, modifier: Modifier) {
+internal fun SmallPinMap(card: ApiPlaceCard, modifier: Modifier) {
     val lat = card.lat ?: return; val lng = card.lng ?: return
     val mapRef = remember { mutableStateOf<MapView?>(null) }
     DisposableEffect(Unit) { onDispose { mapRef.value?.onDetach() } }
@@ -237,6 +242,10 @@ internal fun CommunityPhotoRow(
     spotId: String,
     canUpload: Boolean,
     onUploaded: () -> Unit = { PlaceNav.galleryChanged() },
+    /** Diseño «Lugar turístico · Ficha completa» (iOS grid, Keyla 3 Dic 2026): 3 fotos 3:4, la
+     *  tercera con «+N» si hay más (abre [onOpenAll]) y debajo «¿Fuiste? Comparte tu foto». */
+    grid: Boolean = false,
+    onOpenAll: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val services = rememberPlaceServices()
@@ -246,7 +255,8 @@ internal fun CommunityPhotoRow(
     var fallback by remember { mutableStateOf<ApiGalleryVisit?>(null) }
     var working by remember { mutableStateOf(false) }
 
-    val shown = TouristPlaceLogic.withPhoto(visits).take(TouristPlaceLogic.tilesShown(canUpload))
+    val withPhoto = TouristPlaceLogic.withPhoto(visits)
+    val shown = withPhoto.take(if (grid) 3 else TouristPlaceLogic.tilesShown(canUpload))
     if (shown.isEmpty() && !canUpload) return
     val side = ((LocalConfiguration.current.screenWidthDp - 40 - 16) / 3).dp
 
@@ -261,20 +271,64 @@ internal fun CommunityPhotoRow(
         }
     }
 
-    Row(Modifier.testTag("communityPhotoRow"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val openPost: (ApiGalleryVisit) -> Unit = { v ->
+        if (opening == null) {
+            opening = v.journeyId
+            scope.launch {
+                val post = openVisitPost(services, v)
+                opening = null
+                if (post != null) CommunityNav.openPost(post) else fallback = v
+            }
+        }
+    }
+
+    if (grid) {
+        Column(Modifier.testTag("communityPhotoGrid"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shown.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 0 until 3) {
+                        val v = shown.getOrNull(i)
+                        if (v == null) { Spacer(Modifier.weight(1f)); continue }
+                        val more = if (i == 2 && withPhoto.size > 3) withPhoto.size - 2 else 0
+                        Box(
+                            Modifier.weight(1f).aspectRatio(3f / 4f).clip(RoundedCornerShape(14.dp)).background(BuddyColor.PaleSage)
+                                .pressable { if (more > 0) onOpenAll() else openPost(v) }
+                                .semantics { contentDescription = if (more > 0) "Ver ${withPhoto.size} fotos" else "Foto de ${v.traveler?.fullName ?: "un viajero"}" }
+                                .testTag("communityTile"),
+                        ) {
+                            AsyncImage(model = v.coverPhoto, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (more > 0) {
+                                Box(Modifier.fillMaxSize().background(Color(0xFFD9D7CE)), contentAlignment = Alignment.Center) {
+                                    Text("+$more", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900)
+                                }
+                            }
+                            if (opening == v.journeyId) {
+                                CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                            }
+                        }
+                    }
+                }
+            }
+            if (canUpload) {
+                Row(
+                    Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).border(1.dp, BuddyColor.Verde900, CircleShape)
+                        .pressable { if (!working) capture() }
+                        .semantics(mergeDescendants = true) { role = Role.Button }.testTag("communityUpload"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    if (working) CircularProgressIndicator(Modifier.size(18.dp), color = BuddyColor.Verde900, strokeWidth = 2.dp)
+                    else Icon(Icons.Outlined.PhotoCamera, null, tint = BuddyColor.Verde900, modifier = Modifier.size(18.dp))
+                    Text("¿Fuiste? Comparte tu foto", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+                }
+            }
+        }
+    } else Row(Modifier.testTag("communityPhotoRow"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { v ->
             val name = v.traveler?.fullName ?: "un viajero"
             Box(
                 Modifier.size(side).clip(RoundedCornerShape(14.dp)).background(BuddyColor.PaleSage)
-                    .pressable {
-                        if (opening != null) return@pressable
-                        opening = v.journeyId
-                        scope.launch {
-                            val post = openVisitPost(services, v)
-                            opening = null
-                            if (post != null) CommunityNav.openPost(post) else fallback = v
-                        }
-                    }
+                    .pressable { openPost(v) }
                     .semantics { contentDescription = "Foto de $name" }
                     .testTag("communityTile"),
             ) {

@@ -161,9 +161,14 @@ fun InicioRows(
     val destinoConLugares = destinationId?.takeIf { id -> !showingMyCity && (cards.isEmpty() || cards.any { it.destinationId == id }) }
     val destino = destinoConLugares ?: destinoMayoria
     androidx.compose.runtime.LaunchedEffect(destino) { viewModel.loadHero(destino); viewModel.loadTouristPlaces(destino) }
+    // Negocios que activaron «Lugar turístico» (iOS, Keyla 3 Dic 2026): también salen en esa fila.
+    val placeServices = com.buddy.app.features.place.rememberPlaceServices()
+    androidx.compose.runtime.LaunchedEffect(destino) { com.buddy.app.features.place.TouristBusinesses.load(placeServices) }
+    val touristKinds = com.buddy.app.features.place.TouristBusinesses.kinds
     // En su ciudad no se mezclan los lugares turísticos de Villa Rica.
-    val tourist = remember(ui.touristPlaces, showingMyCity, destino) {
-        if (showingMyCity) ui.touristPlaces.filter { destino != null && it.destinationId == destino } else ui.touristPlaces
+    val tourist = remember(ui.touristPlaces, showingMyCity, destino, local, touristKinds) {
+        val base = if (showingMyCity) ui.touristPlaces.filter { destino != null && it.destinationId == destino } else ui.touristPlaces
+        InicioRowsLogic.withTouristBusinesses(base, local, touristKinds)
     }
     val nearby = remember(local) { InicioRowsLogic.nearby(local) }
     // Productos de la zona; tocar Inicio otra vez (reselectToken) los vuelve a pedir.
@@ -218,7 +223,7 @@ fun InicioRows(
                         LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.Top) {
                             items(InicioRowsLogic.rotated(tourist, ui.reshuffleToken), key = { it.id }) { card ->
-                                Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card) }
+                                Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card, touristKinds[card.id.lowercase()]) }
                             }
                         }
                     }

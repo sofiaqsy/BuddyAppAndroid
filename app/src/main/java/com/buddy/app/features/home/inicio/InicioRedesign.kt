@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.buddy.app.features.businesschat.BusinessPhotos
 import com.buddy.app.R
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.data.model.soles
@@ -259,21 +260,36 @@ internal fun CategoryShortcutRow(items: List<InicioRowsLogic.Shortcut>, onTap: (
     }
 }
 
-/** Tarjeta grande de lugar turístico: foto 280 × 196, distancia encima, nombre y categoría debajo. */
+/**
+ * Tarjeta grande de lugar turístico: foto 280 × 196, distancia encima, nombre y categoría debajo.
+ * Un negocio con «Lugar turístico» ([touristKind]) muestra su tipo («Mirador») en vez de su
+ * categoría y la portada que subió el dueño (iOS, Keyla 3 Dic 2026).
+ */
 @Composable
-internal fun TouristCard(card: ApiPlaceCard) {
+internal fun TouristCard(card: ApiPlaceCard, touristKind: String? = null) {
+    val isBusiness = card.category !in InicioRowsViewModel.TOURIST_CATEGORIES
+    OwnerCoverLoader(card, isBusiness)
+    val photo = (if (isBusiness) BusinessPhotos.photo(card.id, null) else null) ?: card.coverUrl
     Column(Modifier.width(280.dp).semantics(mergeDescendants = true) {}.testTag("touristCard"),
            verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(280.dp, 196.dp).clip(RoundedCornerShape(22.dp)).background(BuddyColor.Arena)) {
-            AsyncImage(card.coverUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(photo, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             plainDistance(card)?.let { DistanceTag(it, Modifier.padding(10.dp)) }
         }
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(InicioRowsLogic.readableBusinessName(card.name), fontSize = 17.sp, fontWeight = FontWeight.Bold,
                  color = BuddyColor.Verde900, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            card.category?.takeIf { it.isNotEmpty() }?.let { CategoryTag(it) }
+            (touristKind ?: card.category)?.takeIf { it.isNotEmpty() }?.let { CategoryTag(it) }
         }
     }
+}
+
+/** Pide una vez la portada que subió el dueño del negocio (la misma de su ficha). */
+@Composable
+private fun OwnerCoverLoader(card: ApiPlaceCard, enabled: Boolean = true) {
+    if (!enabled) return
+    val services = com.buddy.app.features.place.rememberPlaceServices()
+    androidx.compose.runtime.LaunchedEffect(card.id) { BusinessPhotos.loadIfNeeded(services, card.id) }
 }
 
 /** Fila de negocio: foto cuadrada, nombre, categoría y distancia, con flecha (iOS BusinessRow). */
@@ -285,7 +301,9 @@ internal fun BusinessRow(card: ApiPlaceCard, modifier: Modifier = Modifier, back
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        AsyncImage(card.coverUrl, null, contentScale = ContentScale.Crop,
+        // Portada del dueño primero, como la ficha del negocio (iOS, Keyla 3 Dic 2026).
+        OwnerCoverLoader(card)
+        AsyncImage(BusinessPhotos.photo(card.id, null) ?: card.coverUrl, null, contentScale = ContentScale.Crop,
                    modifier = Modifier.size(76.dp).clip(RoundedCornerShape(14.dp)).background(BuddyColor.Arena))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(InicioRowsLogic.readableBusinessName(card.name), fontSize = 16.sp, fontWeight = FontWeight.Bold,
