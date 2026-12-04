@@ -276,6 +276,24 @@ fun YoScreen(
             Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp)
             }
+        } else if (state.loadFailed && state.user == null) {
+            // Sin señal y nada guardado en el teléfono: decirlo y dar «Reintentar»
+            // (antes el círculo de carga no terminaba nunca). Mismo estilo que el perfil ajeno.
+            Column(
+                Modifier.fillMaxWidth().height(300.dp).padding(horizontal = Spacing.edge).testTag("yoLoadFailed"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterVertically),
+            ) {
+                Text("No pudimos cargar tu perfil", style = BuddyType.Headline, color = BuddyColor.Ink,
+                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text("Revisa tu señal e inténtalo de nuevo.", style = BuddyType.Callout, color = BuddyColor.InkMuted,
+                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable { viewModel.load() },
+                    contentAlignment = Alignment.Center) {
+                    Text("Reintentar", style = BuddyType.FootnoteBold, color = BuddyColor.Ink,
+                         modifier = Modifier.background(BuddyColor.Surface, RoundedCornerShape(50)).padding(horizontal = Spacing.lg, vertical = 10.dp))
+                }
+            }
         } else {
             // Android aún no crea ni vincula negocios: la flecha de cuentas solo con un negocio.
             YoHeader(

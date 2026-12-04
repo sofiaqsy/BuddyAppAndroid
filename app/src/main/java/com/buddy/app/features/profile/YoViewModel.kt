@@ -25,6 +25,7 @@ import javax.inject.Inject
 /** Espejo del estado de YoView (iOS): perfil, bio, stickers, trips, buddy. */
 @HiltViewModel
 class YoViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val api: ProfileApi,
     private val sessionStore: SessionStore,
     private val auth: com.buddy.app.features.authentication.data.AuthRepository,
@@ -46,6 +47,8 @@ class YoViewModel @Inject constructor(
         val isUploadingAvatar: Boolean = false,
         val avatarUploadFailed: Boolean = false,
         val deletePublicationFailed: Boolean = false,
+        /** No hubo señal y no había nada guardado: Yo muestra «Reintentar». */
+        val loadFailed: Boolean = false,
     ) {
         /** "N trips" — igual que metaLine (iOS). Sin la cuenta de stickers:
          *  la sección salió del perfil y contar algo que no se ve confunde. */
@@ -58,42 +61,71 @@ class YoViewModel @Inject constructor(
 
     init { load() }
 
-    fun load() { viewModelScope.launch { refresh() } }
+    fun load() { viewModelScope.launch { showSaved(); refresh() } }
 
-    /** Carga el perfil; tirar hacia abajo en Yo espera a que termine. */
+    /** Sin señal Yo abre con lo último guardado en el teléfono, no con el círculo de carga. */
+    private suspend fun showSaved() {
+        if (_state.value.user != null) return
+        val myId = runCatching { sessionStore.current()?.travelerId }.getOrNull() ?: return
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { YoCache.load(context, myId) } ?: return
+        _state.update {
+            if (it.user != null) it
+            else it.copy(isLoading = false, user = saved.user, journeys = saved.journeys, shares = saved.shares)
+        }
+    }
+
+    /** Guarda lo que se ve para abrir Yo sin señal la próxima vez. */
+    private fun persist() {
+        val s = _state.value
+        val user = s.user ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val myId = runCatching { sessionStore.current()?.travelerId }.getOrNull() ?: return@launch
+            YoCache.save(context, YoSnapshot(myId, user, s.journeys, s.shares))
+        }
+    }
+
+    /**
+     * Carga el perfil como iOS (loadProfile): /users/me primero y la cabecera se ve sin
+     * esperar lo demás; luego publicaciones, lugares y buddy en paralelo. Cada pedido tiene
+     * un tope de 15 s y lo que falla no borra lo que ya se veía. Tirar hacia abajo espera.
+     */
     suspend fun refresh() {
-            try {
-                val myId = sessionStore.current()?.travelerId ?: run {
-                    _state.update { it.copy(isLoading = false) }; return
-                }
-                coroutineScope {
-                    // onFailure con log: un fallo silencioso aquí se ve como
-                    // "el perfil no carga" y es imposible de diagnosticar.
-                    val user = async { runCatching { api.me() }.onFailure { Log.e(TAG, "users/me failed", it) }.getOrNull() }
-                    val trips = async { runCatching { api.trips(myId).items }.onFailure { Log.e(TAG, "trips failed", it) }.getOrDefault(emptyList()) }
-                    val stickers = async { runCatching { api.stickers(myId) }.onFailure { Log.e(TAG, "stickers failed", it) }.getOrDefault(emptyList()) }
-                    // buddy/me responde 403 para no verificados — se trata como "no buddy"
-                    val buddy = async { runCatching { api.buddyMe() }.getOrNull() }
-                    val shares = async {
-                        runCatching { api.shares(myId).items }
-                            .onFailure { Log.e(TAG, "shares failed", it) }.getOrDefault(emptyList())
-                    }
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            user = user.await(),
-                            journeys = trips.await(),
-                            stickers = stickers.await(),
-                            buddyMe = buddy.await(),
-                            shares = shares.await(),
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "load failed", e)
-                _state.update { it.copy(isLoading = false) }
+        try {
+            val myId = sessionStore.current()?.travelerId ?: run {
+                _state.update { it.copy(isLoading = false) }; return
             }
+            _state.update { it.copy(loadFailed = false, isLoading = it.user == null) }
+            // onError con log: un fallo silencioso aquí se ve como
+            // "el perfil no carga" y es imposible de diagnosticar.
+            val me = YoCache.withinLimit(LIMIT_MS, { Log.e(TAG, "users/me failed", it) }) { api.me() }
+            if (me == null) {
+                Log.e(TAG, "users/me: sin respuesta; se queda lo guardado")
+                _state.update { it.copy(isLoading = false, loadFailed = it.user == null) }
+                return
+            }
+            _state.update { it.copy(isLoading = false, user = me) }
+            coroutineScope {
+                val trips = async { YoCache.withinLimit(LIMIT_MS, { Log.e(TAG, "trips failed", it) }) { api.trips(myId).items } }
+                val stickers = async { YoCache.withinLimit(LIMIT_MS, { Log.e(TAG, "stickers failed", it) }) { api.stickers(myId) } }
+                // buddy/me responde 403 para no verificados: se trata como "no buddy".
+                val buddy = async { YoCache.withinLimit(LIMIT_MS) { api.buddyMe() } }
+                val shares = async { YoCache.withinLimit(LIMIT_MS, { Log.e(TAG, "shares failed", it) }) { api.shares(myId).items } }
+                val t = trips.await(); val st = stickers.await(); val b = buddy.await(); val sh = shares.await()
+                _state.update {
+                    it.copy(
+                        journeys = t ?: it.journeys,
+                        stickers = st ?: it.stickers,
+                        buddyMe = b ?: it.buddyMe,
+                        shares = sh ?: it.shares,
+                    )
+                }
+            }
+            persist()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "load failed", e)
+            _state.update { it.copy(isLoading = false, loadFailed = it.user == null) }
+        }
     }
 
     /** «Ver N»: hasta 30 de mis recomendaciones; null si no hubo señal. */
@@ -103,7 +135,10 @@ class YoViewModel @Inject constructor(
     }
 
     /** Recomendación quitada (Yo o «Ver N»): sale de la fila sin recargar. */
-    fun removeShare(spotId: String) = _state.update { s -> s.copy(shares = s.shares.filter { it.id != spotId }) }
+    fun removeShare(spotId: String) {
+        _state.update { s -> s.copy(shares = s.shares.filter { it.id != spotId }) }
+        persist()
+    }
 
     /**
      * Editar perfil: nombre y estado (iOS EditProfileView). Solo cambia lo que se ve
@@ -117,6 +152,7 @@ class YoViewModel @Inject constructor(
                 api.updateBio(myId, BioBody(bio))
             }.onSuccess {
                 _state.update { s -> s.copy(user = s.user?.copy(fullName = name, bio = bio)) }
+                persist()
                 onResult(true)
             }.onFailure {
                 Log.e(TAG, "saveProfile failed", it)
@@ -154,6 +190,7 @@ class YoViewModel @Inject constructor(
                         user = it.user?.copy(avatarUrl = resp.avatarUrl),
                     )
                 }
+                persist()
             } catch (e: Exception) {
                 Log.e(TAG, "uploadAvatar failed", e)
                 _state.update { it.copy(isUploadingAvatar = false, avatarUploadFailed = true) }
@@ -197,7 +234,7 @@ class YoViewModel @Inject constructor(
         _state.update { s -> s.copy(journeys = s.journeys.filter { it.id != journey.id }) }
         viewModelScope.launch {
             runCatching { api.cancelTrip(journey.id) }
-                .onSuccess { Log.d(TAG, "publicación ${journey.id.take(8)} eliminada") }
+                .onSuccess { Log.d(TAG, "publicación ${journey.id.take(8)} eliminada"); persist() }
                 .onFailure {
                     Log.e(TAG, "deletePublication failed — restaurando", it)
                     _state.update { s -> s.copy(journeys = anteriores, deletePublicationFailed = true) }
@@ -216,6 +253,7 @@ class YoViewModel @Inject constructor(
             runCatching { api.updateBio(myId, BioBody(bio)) }
                 .onSuccess {
                     _state.update { s -> s.copy(isSavingBio = false, user = s.user?.copy(bio = bio)) }
+                    persist()
                     onDone()
                 }
                 .onFailure {
@@ -257,5 +295,9 @@ class YoViewModel @Inject constructor(
         }
     }
 
-    companion object { private const val TAG = "YoVM" }
+    companion object {
+        private const val TAG = "YoVM"
+        /** Tope por pedido, como iOS (15 s por paso). */
+        private const val LIMIT_MS = 15_000L
+    }
 }

@@ -102,6 +102,8 @@ class SessionViewModel @Inject constructor(
             com.buddy.app.features.place.SavedProducts.clear()
             com.buddy.app.features.businesschat.BizPending.clear()
             com.buddy.app.features.profile.SavedStore.clear()
+            // El perfil guardado para abrir Yo sin señal también es de esta persona.
+            com.buddy.app.features.profile.YoCache.clear(appContext)
             com.buddy.app.features.profile.YoNav.closeAll()
 
             authRepo.signOut()
