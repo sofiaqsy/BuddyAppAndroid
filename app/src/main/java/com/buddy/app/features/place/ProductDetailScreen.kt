@@ -363,8 +363,16 @@ fun ServiceReserveScreen(route: PlaceNav.ReserveRoute, onClose: () -> Unit) {
     var hour by rememberSaveable { mutableIntStateOf(9) }
     var minute by rememberSaveable { mutableIntStateOf(0) }
     var people by rememberSaveable { mutableIntStateOf(1) }
+    // Transporte (iOS 041729a): ruta, ida y vuelta (cobra dos viajes) y hora de regreso.
+    val trip = route.trip
+    var pickup by rememberSaveable { mutableStateOf(trip?.pickup.orEmpty()) }
+    var roundTrip by rememberSaveable { mutableStateOf(false) }
+    var retHour by rememberSaveable { mutableIntStateOf(16) }
+    var retMinute by rememberSaveable { mutableIntStateOf(0) }
+    val ret = if (trip != null && roundTrip) retHour to retMinute else null
     val perPerson = BusinessPageLogic.perPerson(route.pres)
     val unitPrice = route.pres.price ?: 0.0
+    val total = TransportLogic.total(unitPrice, people, ret != null)
     val qtyLabel = if (perPerson) "Personas" else "Cantidad"
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
@@ -382,6 +390,7 @@ fun ServiceReserveScreen(route: PlaceNav.ReserveRoute, onClose: () -> Unit) {
                          color = BuddyColor.Verde900, modifier = Modifier.semantics { heading() })
                 }
             }
+            if (trip != null) TripRouteSection(trip, pickup) { pickup = it }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Fecha", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900,
                      modifier = Modifier.semantics { heading() })
@@ -408,16 +417,18 @@ fun ServiceReserveScreen(route: PlaceNav.ReserveRoute, onClose: () -> Unit) {
             // Hora libre: aún no hay horarios por servicio.
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
                     .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Hora", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900, modifier = Modifier.weight(1f))
+                val timeLabel = if (trip != null) "Hora de recojo" else "Hora"
+                Text(timeLabel, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900, modifier = Modifier.weight(1f))
                 Box(Modifier.defaultMinSize(minHeight = 44.dp).clip(RoundedCornerShape(10.dp)).background(BuddyColor.Lienzo)
                         .pressable { TimePickerDialog(ctx, { _, h, m -> hour = h; minute = m }, hour, minute, true).show() }
                         .padding(horizontal = 14.dp)
-                        .semantics { contentDescription = "Hora, ${BusinessPageLogic.timeText(hour, minute)}" }
+                        .semantics { contentDescription = "$timeLabel, ${BusinessPageLogic.timeText(hour, minute)}" }
                         .testTag("reserveTime"),
                     contentAlignment = Alignment.Center) {
                     Text(BusinessPageLogic.timeText(hour, minute), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
                 }
             }
+            if (trip != null) TripReturnSection(trip, roundTrip, { roundTrip = it }, retHour, retMinute) { h, m -> retHour = h; retMinute = m }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -432,18 +443,25 @@ fun ServiceReserveScreen(route: PlaceNav.ReserveRoute, onClose: () -> Unit) {
         }
         DetailBottomBar {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(BusinessPageLogic.reserveSummary(days[day], hour, minute, perPerson, people), fontSize = 14.sp,
+                val summary = if (trip != null) TransportLogic.summary(days[day], hour, minute, ret, perPerson, people)
+                              else BusinessPageLogic.reserveSummary(days[day], hour, minute, perPerson, people)
+                Text(summary, fontSize = 14.sp,
                      fontWeight = FontWeight.Bold, color = BuddyColor.Verde900, modifier = Modifier.weight(1f).testTag("reserveSummary"))
-                Text(BusinessPageLogic.money(unitPrice * people), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900)
+                Text(BusinessPageLogic.money(total), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900,
+                     modifier = Modifier.testTag("reserveTotal"))
             }
             Text("Aún no pagas nada. ${BusinessPageLogic.readableName(route.card.name)} confirma por chat y le pagas directamente.",
                  fontSize = 12.sp, lineHeight = 16.sp, color = BuddyColor.InkMuted)
-            PrimaryPill("Enviar solicitud", Modifier.fillMaxWidth().testTag("reserveSend")) {
+            // Con ruta, sin punto de recojo no se envía.
+            PrimaryPill("Enviar solicitud", Modifier.fillMaxWidth().testTag("reserveSend"),
+                        enabled = trip == null || TransportLogic.canSend(pickup)) {
                 PlaceNav.openChat(BusinessChatTarget(
                     title = route.card.name, spotId = route.card.id.lowercase(),
                     card = BusinessPageLogic.reserveCard(route.product, route.pres),
                     photoUrl = route.card.coverUrl, category = route.card.category,
-                    draft = BusinessPageLogic.reserveMessage(route.product, days[day], hour, minute, perPerson, people, unitPrice),
+                    draft = if (trip != null) TransportLogic.message(route.product, days[day], hour, minute, trip, pickup, ret,
+                                                                     perPerson, people, unitPrice)
+                            else BusinessPageLogic.reserveMessage(route.product, days[day], hour, minute, perPerson, people, unitPrice),
                     autoSend = true,
                 ))
             }

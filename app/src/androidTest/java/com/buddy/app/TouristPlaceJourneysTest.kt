@@ -134,7 +134,6 @@ class TouristPlaceJourneysTest {
         waitFor("inicioSearch")
         val card = ApiPlaceCard(id = "00000000-0000-0000-0000-0000000000a1", name = "Finca El Mirador",
                                 destinationId = "d", destinationName = "Villa Rica", lat = -10.7290, lng = -75.2610, category = "Fincas")
-        val mashin = ApiPlaceCard(id = "t1", name = "Mashin", category = "Transporte con conductor", lat = -10.7352, lng = -75.2677)
         rule.runOnUiThread { PlaceNav.open(PlaceNav.Screen.FocusMap(card)) }
         waitFor("placeFocusMap", 10_000)
         rule.onAllNodesWithText("Finca El Mirador").onFirst().assertExists()
@@ -143,15 +142,36 @@ class TouristPlaceJourneysTest {
         rule.onNode(hasContentDescription("Volver") and hasAnyAncestor(hasTestTag("placeFocusMap"))).performClick()
         waitGone("placeFocusMap")
 
+        // Transporte (iOS 041729a) con los negocios de transporte reales: solo lee sus servicios.
+        val spots = com.buddy.app.features.place.PlaceSpots.flow(rule.activity)
+        rule.waitUntil(25_000) { spots.value.isNotEmpty() }
+        val transport = com.buddy.app.features.place.BusinessPageLogic.transportPlaces(spots.value)
+        val visit = com.buddy.app.features.place.VisitInfo(steps = listOf(com.buddy.app.features.place.VisitStep("Desde la Plaza de Villa Rica")),
+                                                           hasSignal = false)
         rule.runOnUiThread {
-            PlaceNav.open(PlaceNav.Screen.Listado(com.buddy.app.features.home.inicio.InicioNav.ListadoRoute(
-                "Transporte", "Para llegar a Finca El Mirador", null, listOf(mashin), eyebrow = "Tu visita")))
+            PlaceNav.open(PlaceNav.Screen.Transport(PlaceNav.TransportRoute("Finca El Mirador", transport, visit)))
         }
-        waitFor("listadoScreen", 10_000)
-        rule.onAllNodesWithText("Para llegar a Finca El Mirador").onFirst().assertExists()
-        rule.onAllNodesWithText("Mashin").onFirst().assertExists()
-        rule.waitForIdle()
-        save("transport-list", rule.onRoot())
+        waitFor("transportScreen", 10_000)
+        rule.waitUntil(20_000) {
+            rule.onAllNodesWithTag("transportOffer").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithTag("transportEmpty").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithText("PARA LLEGAR A FINCA EL MIRADOR").onFirst().assertExists()
+        rule.onAllNodesWithTag("noSignalNote").onFirst().assertExists()
+        rule.waitForIdle(); Thread.sleep(1_500)   // fotos
+        save("transport-real", rule.onRoot())
+
+        // «Pedir reserva» abre la reserva con la ruta; no se envía nada: se vuelve.
+        if (rule.onAllNodesWithTag("transportReserve").fetchSemanticsNodes().isNotEmpty()) {
+            rule.onAllNodesWithTag("transportReserve").onFirst().performClick()
+            waitFor("serviceReserveScreen", 5_000)
+            rule.onNode(hasText("Ruta") and hasAnyAncestor(hasTestTag("serviceReserveScreen"))).assertExists()
+            rule.onNode(hasText("Finca El Mirador") and hasAnyAncestor(hasTestTag("tripRoute"))).assertExists()
+            save("transport-real-reserve", rule.onRoot())
+            rule.onNode(hasContentDescription("Volver") and hasAnyAncestor(hasTestTag("serviceReserveScreen"))).performClick()
+            waitGone("serviceReserveScreen")
+            rule.onAllNodesWithTag("transportScreen").onFirst().assertExists()
+        }
     }
 
     private fun save(name: String, node: androidx.compose.ui.test.SemanticsNodeInteraction) {

@@ -453,7 +453,8 @@ fun BuddyRoot() {
                 val fondo = when (screen) {
                     is com.buddy.app.features.place.PlaceNav.Screen.Chat,
                     is com.buddy.app.features.place.PlaceNav.Screen.Traveler -> BuddyColor.Canvas
-                    is com.buddy.app.features.place.PlaceNav.Screen.Listado -> BuddyColor.Hueso
+                    is com.buddy.app.features.place.PlaceNav.Screen.Listado,
+                    is com.buddy.app.features.place.PlaceNav.Screen.Transport -> BuddyColor.Hueso
                     else -> BuddyColor.Lienzo
                 }
                 // Las de abajo siguen armadas (volver las deja como estaban), pero TalkBack solo lee la de arriba.
@@ -516,7 +517,10 @@ fun BuddyRoot() {
                         // El mapa con el lugar elegido (mapa pequeño de «Cómo llegar»).
                         is com.buddy.app.features.place.PlaceNav.Screen.FocusMap ->
                             com.buddy.app.features.home.inicio.PlaceFocusMapScreen(card = screen.card, onClose = { place.back() })
-                        // «¿Necesitas transporte?»: la lista encima de la ficha; volver regresa a ella.
+                        // «¿Necesitas transporte?» → Transporte (iOS TransportListView); volver regresa a la ficha.
+                        is com.buddy.app.features.place.PlaceNav.Screen.Transport ->
+                            com.buddy.app.features.place.TransportListScreen(route = screen.route, onClose = { place.back() })
+                        // Una lista de lugares encima de la ficha (iOS ListadoView).
                         is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
                             com.buddy.app.features.home.inicio.ListadoScreen(
                                 route = screen.route,

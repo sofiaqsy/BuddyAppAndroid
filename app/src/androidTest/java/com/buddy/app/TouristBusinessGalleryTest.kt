@@ -138,10 +138,11 @@ class TouristBusinessGalleryTest {
         compose.runOnIdle { assertTrue(PlaceNav.stack.last() is PlaceNav.Screen.FocusMap) }
         compose.onNodeWithTag("touristTransport").performScrollTo().performClick()
         compose.runOnIdle {
-            val l = PlaceNav.stack.last() as PlaceNav.Screen.Listado
-            assertEquals("Transporte", l.route.title)
-            assertEquals("Para llegar a Finca El Mirador", l.route.subtitle)
-            assertEquals(listOf("t1"), l.route.places.map { it.id })
+            // Transporte (iOS 041729a): los servicios de los negocios de transporte y la visita.
+            val t = PlaceNav.stack.last() as PlaceNav.Screen.Transport
+            assertEquals("Finca El Mirador", t.route.placeName)
+            assertEquals(listOf("t1"), t.route.businesses.map { it.id })
+            assertEquals(visit, t.route.visit)
         }
     }
 

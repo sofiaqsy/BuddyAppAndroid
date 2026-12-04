@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -124,7 +125,8 @@ internal fun DetailBottomBar(modifier: Modifier = Modifier, content: @Composable
 
 /** El botón grande verde de las barras de abajo. */
 @Composable
-internal fun PrimaryPill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, minHeight: Dp = 52.dp, onClick: () -> Unit) {
+internal fun PrimaryPill(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, minHeight: Dp = 52.dp,
+                         fontSize: TextUnit = 16.sp, onClick: () -> Unit) {
     Box(
         modifier.defaultMinSize(minHeight = minHeight).clip(CircleShape)
             .background(if (enabled) BuddyColor.Verde900 else BuddyColor.Verde900.copy(alpha = 0.4f))
@@ -132,7 +134,7 @@ internal fun PrimaryPill(text: String, modifier: Modifier = Modifier, enabled: B
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontSize = fontSize, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

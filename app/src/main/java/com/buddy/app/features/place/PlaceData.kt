@@ -297,7 +297,15 @@ object TravelerPhotoUpload {
 object PlaceNav {
     data class CommunityRoute(val spotId: String, val placeName: String, val canUpload: Boolean)
     data class ProductRoute(val card: ApiPlaceCard, val product: FincasProduct, val presId: String? = null)
-    data class ReserveRoute(val card: ApiPlaceCard, val product: FincasProduct, val pres: FincasProduct.Presentation)
+    data class ReserveRoute(
+        val card: ApiPlaceCard, val product: FincasProduct, val pres: FincasProduct.Presentation,
+        /** Solo desde «Transporte»: ruta, ida y vuelta y regreso (tablero «Transporte · 1. Pedir reserva»). */
+        val trip: TransportLogic.Trip? = null,
+    )
+
+    /** «Transporte · Para llegar a X» (iOS TransportListView): los negocios de transporte de la zona
+     *  y la visita del lugar (señal y pasos para llegar). */
+    data class TransportRoute(val placeName: String, val businesses: List<ApiPlaceCard>, val visit: VisitInfo?)
 
     sealed interface Screen {
         data class Tourist(val card: ApiPlaceCard) : Screen
@@ -319,8 +327,10 @@ object PlaceNav {
         /** El mapa con UN lugar ya elegido (iOS PlaceFocusMapScreen): lo abre el mapa pequeño de
          *  «Cómo llegar»; volver o su tarjeta regresan a la ficha. */
         data class FocusMap(val card: ApiPlaceCard) : Screen
-        /** Una lista de lugares encima de la ficha (iOS ListadoView): «¿Necesitas transporte?». */
+        /** Una lista de lugares encima de la ficha (iOS ListadoView). */
         data class Listado(val route: com.buddy.app.features.home.inicio.InicioNav.ListadoRoute) : Screen
+        /** «¿Necesitas transporte?»: los servicios de transporte con «Pedir reserva» (iOS 041729a). */
+        data class Transport(val route: TransportRoute) : Screen
     }
 
     /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta

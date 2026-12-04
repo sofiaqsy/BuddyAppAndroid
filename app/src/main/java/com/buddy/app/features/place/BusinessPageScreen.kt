@@ -3,7 +3,6 @@ package com.buddy.app.features.place
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
-import com.buddy.app.features.home.inicio.InicioNav
 import com.buddy.app.features.business.EntryInfo
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ConfirmationNumber
@@ -318,10 +317,8 @@ internal fun BusinessPageBody(
             TouristHowToGet(
                 v, name, reference = info?.reference, mapCard = card,
                 onMap = { PlaceNav.open(PlaceNav.Screen.FocusMap(card)) },
-                onTransport = if (transportPlaces.isEmpty()) null else {
-                    { PlaceNav.open(PlaceNav.Screen.Listado(InicioNav.ListadoRoute(
-                        "Transporte", "Para llegar a $name", null, transportPlaces, eyebrow = "Tu visita"))) }
-                },
+                // Transporte (iOS 041729a): siempre; sin servicios muestra los pasos para llegar.
+                onTransport = { PlaceNav.open(PlaceNav.Screen.Transport(PlaceNav.TransportRoute(name, transportPlaces, v))) },
             )
         } else TouristHowToGet(v, name)
         TouristBring(v)
