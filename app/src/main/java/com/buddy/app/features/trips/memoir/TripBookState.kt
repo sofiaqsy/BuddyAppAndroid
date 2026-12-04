@@ -63,7 +63,7 @@ class TripBookState(
             val live = if (page.id == currentId && isEditing) editingCanvas else vmCache[page.id]
             val fresh = live?.takeIf { it.canvasW > 0f }?.let { c ->
                 persistence.generateThumbnail(c.sortedItems, c.backgroundBitmap, c.backgroundRGBA,
-                    c.canvasW, c.canvasH, page.id, journeyId)
+                    c.canvasW, c.canvasH, page.id, journeyId, veil = !c.hasPhotoBackground)
             }
             (fresh ?: page.thumbnailFileName)?.let { f ->
                 persistence.thumbnailFile(f, journeyId).takeIf { it.exists() }
@@ -134,7 +134,7 @@ class TripBookState(
      */
     fun stripSources(): List<StripSource> = pages.mapIndexed { i, page ->
         val live = if (i == currentPageIndex && isEditing) editingCanvas else vmCache[page.id]
-        if (live != null) StripSource.Live(live.sortedItems, live.backgroundBitmap, live.backgroundRGBA)
+        if (live != null) StripSource.Live(live.sortedItems, live.backgroundBitmap, live.backgroundRGBA, !live.hasPhotoBackground)
         else StripSource.Saved(page.thumbnailFileName, page.editVersion)
     }
 
@@ -142,7 +142,7 @@ class TripBookState(
 
     /** Dibuja una miniatura de la tira (fuera del hilo principal). */
     fun stripThumb(src: StripSource, w: Float, h: Float): android.graphics.Bitmap? = when (src) {
-        is StripSource.Live -> persistence.renderPage(src.items, src.bg, src.rgba, w, h, 0.35f)
+        is StripSource.Live -> persistence.renderPage(src.items, src.bg, src.rgba, w, h, 0.35f, src.veil)
         is StripSource.Saved -> src.file?.let { f ->
             val key = "$f:${src.version}"
             stripCache[key] ?: persistence.loadThumbnailSmall(f, journeyId)?.also { stripCache[key] = it }
@@ -168,6 +168,8 @@ class TripBookState(
             val canvas = CanvasState().apply {
                 backgroundRGBA = page.backgroundRGBA
                 backgroundBitmap = bg
+                hasPhotoBackground = bg != null && page.backgroundImageFile?.startsWith("bg_strip_") == false
+                if (hasPhotoBackground) savedBackground = bg
                 this.items.addAll(items)
             }
             if (pages.getOrNull(index)?.id == page.id) {
@@ -213,10 +215,15 @@ class TripBookState(
         for ((pageId, canvas) in vmCache) {
             val idx = pages.indexOfFirst { it.id == pageId }
             if (idx < 0) continue
-            var snap = persistence.snapshot(canvas.items.toList(), canvas.backgroundRGBA, pages[idx], journeyId)
+            val ownBg = canvas.backgroundBitmap.takeIf { canvas.hasPhotoBackground }
+            var snap = persistence.snapshot(
+                canvas.items.toList(), canvas.backgroundRGBA, pages[idx], journeyId,
+                photoBackground = ownBg, writeBackground = ownBg != null && ownBg !== canvas.savedBackground,
+            )
+            canvas.savedBackground = ownBg
             val thumb = persistence.generateThumbnail(
                 canvas.sortedItems, canvas.backgroundBitmap, canvas.backgroundRGBA,
-                canvas.canvasW, canvas.canvasH, pageId, journeyId,
+                canvas.canvasW, canvas.canvasH, pageId, journeyId, veil = !canvas.hasPhotoBackground,
             )
             if (thumb != null) snap = snap.copy(thumbnailFileName = thumb)
             pages[idx] = snap.copy(editVersion = pages[idx].editVersion + 1)
@@ -248,6 +255,6 @@ class TripBookState(
 
 /** Fuente de una miniatura de la tira «PÁGINAS» del editor. */
 sealed interface StripSource {
-    class Live(val items: List<CollageItem>, val bg: android.graphics.Bitmap?, val rgba: List<Double>) : StripSource
+    class Live(val items: List<CollageItem>, val bg: android.graphics.Bitmap?, val rgba: List<Double>, val veil: Boolean) : StripSource
     data class Saved(val file: String?, val version: Int) : StripSource
 }

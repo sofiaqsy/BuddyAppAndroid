@@ -20,8 +20,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.buddy.app.features.trips.memoir.MemoirPersistence
 import com.buddy.app.features.trips.memoir.TripBookState
 import com.buddy.app.features.trips.memoir.TripCanvasEditor
+import com.buddy.app.features.trips.memoir.UsarFoto
+import com.buddy.app.features.trips.memoir.UsarFotoContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -115,5 +121,76 @@ class CanvasEditorJourneysTest {
         assertEquals(1, book.pages.size)
         assertEquals(0, book.editingCanvas.items.size)
         compose.onNodeWithContentDescription("Deshacer").assertIsEnabled()
+    }
+
+    private fun photo(): android.graphics.Bitmap =
+        android.graphics.Bitmap.createBitmap(300, 400, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.rgb(90, 140, 110)) }
+
+    /** Columna derecha en el orden de iOS; «Fondo» vuelve la foto el fondo, se deshace
+     *  y queda guardado con la página como {pageId}_bg.jpg. */
+    @Test fun rightColumn_fondo_undo_andSavedWithThePage() {
+        val book = open()
+        compose.runOnUiThread { book.editingCanvas.addPhoto(photo()) }
+        compose.waitForIdle()
+        listOf("Copiar", "Silueta", "Recortar", "Marco", "Fondo", "Bordes", "Borrar").forEach {
+            compose.onNodeWithContentDescription(it).assertExists()
+        }
+
+        compose.onNodeWithContentDescription("Fondo").performClick()
+        compose.waitForIdle()
+        assertEquals(0, book.editingCanvas.items.size)
+        assertTrue(book.editingCanvas.hasPhotoBackground)
+        compose.onNodeWithTag("fondoBadge").assertExists()
+        compose.onNodeWithText("Toca para agregar tus fotos").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Deshacer").performClick()
+        compose.waitForIdle()
+        assertEquals(1, book.editingCanvas.items.size)
+        assertFalse(book.editingCanvas.hasPhotoBackground)
+        compose.onNodeWithTag("fondoBadge").assertDoesNotExist()
+
+        compose.runOnUiThread {
+            val c = book.editingCanvas
+            c.useAsBackground(c.items[0].id)
+            book.exitEdit(c.canvasW, c.canvasH)
+        }
+        compose.waitForIdle()
+        Thread.sleep(500)   // guardado en disco
+        val page = MemoirPersistence(ctx).load(journeyId).single()
+        assertEquals("${page.id}_bg.jpg", page.backgroundImageFile)
+
+        // Al reabrir el borrador el fondo sigue siendo un fondo (sin velo, con la marca).
+        lateinit var again: TripBookState
+        compose.runOnUiThread {
+            again = TripBookState(journeyId, MemoirPersistence(ctx), kotlinx.coroutines.MainScope())
+            again.enterEdit(0)
+        }
+        compose.waitUntil(5_000) { !again.isLoadingPage }
+        assertTrue(again.editingCanvas.hasPhotoBackground)
+        assertTrue(again.editingCanvas.backgroundBitmap != null)
+    }
+
+    @Test fun usarFoto_textsLikeIos_andChoice() {
+        var picked: UsarFoto? = null
+        var photos by mutableStateOf(listOf(photo()))
+        compose.setContent { UsarFotoContent(photos, pageNumber = 2, nextPageNumber = 4) { picked = it } }
+        listOf(
+            "FOTO ELEGIDA", "¿Cómo quieres usarla?",
+            "Recortar como sticker", "NUEVO", "Quitamos el fondo y queda solo la figura",
+            "Usar como fondo", "Reemplaza el fondo de esta página",
+            "Pegar encima con marco", "Como una foto impresa sobre el fondo",
+            "Nueva página", "La foto va sola, en la página 4",
+            "Agregar a la página 2",
+        ).forEach { compose.onNodeWithText(it).assertExists() }
+
+        compose.onNodeWithText("Nueva página").performClick()
+        compose.onNodeWithText("Agregar como página 4").assertExists()
+        compose.onNodeWithTag("usarFotoAgregar").performClick()
+        assertEquals(UsarFoto.NEW_PAGE, picked)
+
+        photos = listOf(photo(), photo())
+        compose.onNodeWithText("2 FOTOS ELEGIDAS").assertExists()
+        compose.onNodeWithText("¿Cómo quieres usarlas?").assertExists()
     }
 }

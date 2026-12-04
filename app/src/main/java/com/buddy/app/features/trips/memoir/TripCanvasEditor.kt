@@ -36,6 +36,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.RoundedCorner
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.outlined.EmojiEmotions
@@ -113,6 +116,16 @@ import kotlin.math.sin
 
 private enum class ActivePanel { NONE, EDGE, BORDER, LAYOUT, STICKERS }
 
+/** Qué se hace con las fotos que vuelven de la cámara (iOS addMode). */
+private enum class AddMode {
+    /** Una foto por página: «+ Página», lienzo vacío, al empezar. */
+    NEW_PAGES,
+    /** «Foto»: primero se elige cómo usarla («¿Cómo quieres usarla?»). */
+    ASK,
+    /** «Fondo»: la primera es el fondo de esta página. */
+    BACKGROUND,
+}
+
 // Colores exactos de iOS (DesignSystem.swift + AccentColor asset):
 // Color.sand = Color.teal = brand #6E3B2D; Color.accent = sage #6F9885;
 // Color.accentColor (stroke de selección) = asset #7A5C3A; .red = #FF3B30.
@@ -180,8 +193,9 @@ fun TripCanvasEditor(
     val canvasTop = topInset + 8.dp + 44.dp + 16.dp
 
     var activePanel by remember { mutableStateOf(ActivePanel.NONE) }
-    // Fotos nuevas: una por página (iOS addMode .newPages) o a esta página («Foto»).
-    var addToNewPages by remember { mutableStateOf(true) }
+    var addMode by remember { mutableStateOf(AddMode.NEW_PAGES) }
+    // Fotos de «Foto» esperando la respuesta de «¿Cómo quieres usarla?».
+    var pendingPhotos by remember { mutableStateOf<List<android.graphics.Bitmap>?>(null) }
     var showTextTool by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
     var confirmDeletePage by remember { mutableStateOf(false) }
@@ -227,22 +241,33 @@ fun TripCanvasEditor(
                     }.getOrNull()
                 }
             }
-            val newPages = addToNewPages
-            addToNewPages = true
-            bitmaps.forEachIndexed { i, bmp ->
-                // Una foto por página: la primera va a la página actual si está vacía;
-                // cada otra, a una página nueva (iOS .newPages).
-                if (newPages && !(i == 0 && book.editingCanvas.items.isEmpty())) book.addPage()
-                val target = book.editingCanvas
-                target.canvasW = pageW; target.canvasH = pageH
-                target.addPhoto(bmp)
+            val mode = addMode
+            addMode = AddMode.NEW_PAGES
+            if (bitmaps.isEmpty()) return@launch
+            when (mode) {
+                AddMode.ASK -> pendingPhotos = bitmaps
+                AddMode.BACKGROUND -> {
+                    val target = book.editingCanvas
+                    target.canvasW = pageW; target.canvasH = pageH
+                    target.setBackgroundPhoto(bitmaps[0])
+                    bitmaps.drop(1).forEach { target.addPhoto(it, fill = false) }
+                }
+                AddMode.NEW_PAGES -> bitmaps.forEachIndexed { i, bmp ->
+                    // Una foto por página: la primera va a la página actual si está vacía;
+                    // cada otra, a una página nueva (iOS .newPages).
+                    val cur = book.editingCanvas
+                    if (!(i == 0 && cur.items.isEmpty() && !cur.hasPhotoBackground)) book.addPage()
+                    val target = book.editingCanvas
+                    target.canvasW = pageW; target.canvasH = pageH
+                    target.addPhoto(bmp)
+                }
             }
         }
     }
     androidx.compose.runtime.LaunchedEffect(autoOpenCamera) {
         if (autoOpenCamera && canvas.items.isEmpty()) {
             kotlinx.coroutines.delay(450)
-            if (canvas.items.isEmpty()) { addToNewPages = true; photoPicker() }
+            if (canvas.items.isEmpty()) { addMode = AddMode.NEW_PAGES; photoPicker() }
         }
     }
     // Cámara a resolución completa — espejo de UIImagePickerController(.camera)
@@ -318,13 +343,13 @@ fun TripCanvasEditor(
                         }
                     },
             )
-            // Fondo strip + velo blanco (como iOS)
+            // Fondo: la franja de Buddy con velo blanco, o la foto del viajero tal cual (iOS).
             canvas.backgroundBitmap?.let { bg ->
                 Image(
                     bitmap = bg.asImageBitmap(), contentDescription = null,
                     modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
                 )
-                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.55f)))
+                if (!canvas.hasPhotoBackground) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.55f)))
             }
 
             // key(item.id): identidad por item, como el ForEach(id:) de iOS.
@@ -370,13 +395,32 @@ fun TripCanvasEditor(
                 }
             }
 
+            // Marca «Fondo»: la foto de atrás es un fondo, no una foto más (iOS).
+            if (canvas.hasPhotoBackground) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .zIndex(1000f)
+                        .padding(10.dp)
+                        .height(26.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .padding(horizontal = 10.dp)
+                        .testTag("fondoBadge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.size(9.dp).border(1.5.dp, Color.White, RoundedCornerShape(2.dp)))
+                    Text("Fondo", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
             // Lienzo vacío: invitación directa
-            if (canvas.items.isEmpty() && !canvas.isProcessing) {
+            if (canvas.items.isEmpty() && !canvas.hasPhotoBackground && !canvas.isProcessing) {
                 // Icono 34 light + teal (=brand), texto callout inkMuted — como iOS
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .clickable { addToNewPages = true; photoPicker() },
+                        .clickable { addMode = AddMode.NEW_PAGES; photoPicker() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -447,34 +491,31 @@ fun TripCanvasEditor(
                     .padding(vertical = 10.dp, horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                // Orden de iOS: Copiar · Silueta/Foto · Recortar · Marco · Fondo · Bordes · Borrar.
                 if (selected != null) {
+                    ToolButton(Icons.Filled.CopyAll, "Copiar") { canvas.duplicateItem(selected.id) }
                     if (selected.isSticker) {
-                        ToolButton(Icons.Filled.ImageIcon, "Revertir", tint = BuddyColor.Brand) {
+                        ToolButton(Icons.Filled.ImageIcon, "Foto") {
                             activePanel = ActivePanel.NONE
                             canvas.revertToPhoto(selected.id)
                         }
                     } else {
-                        ToolButton(Icons.Filled.AutoFixHigh, "Sticker") {
+                        ToolButton(Icons.Filled.ContentCut, "Silueta") {
                             activePanel = ActivePanel.NONE
                             scope.launch { canvas.makeSticker(selected.id) }
                         }
-                    }
-                    ToolDivider()
-                    ToolButton(Icons.Filled.CropSquare, "Marco", active = activePanel == ActivePanel.BORDER) {
-                        activePanel = if (activePanel == ActivePanel.BORDER) ActivePanel.NONE else ActivePanel.BORDER
-                    }
-                    ToolButton(Icons.Filled.GridView, "Diseño", active = activePanel == ActivePanel.LAYOUT) {
-                        activePanel = if (activePanel == ActivePanel.LAYOUT) ActivePanel.NONE else ActivePanel.LAYOUT
-                    }
-                    if (!selected.isSticker) {
-                        ToolButton(Icons.Filled.ContentCut, "Recortar") {
+                        ToolButton(Icons.Filled.Crop, "Recortar") {
                             activePanel = ActivePanel.NONE
                             showFreeCrop = true
                         }
-                    }
-                    ToolButton(Icons.Filled.CopyAll, "Copiar") { canvas.duplicateItem(selected.id) }
-                    if (!selected.isSticker) {
-                        ToolButton(Icons.Filled.Crop, "Bordes", active = activePanel == ActivePanel.EDGE) {
+                        ToolButton(Icons.Filled.CropSquare, "Marco", active = activePanel == ActivePanel.BORDER) {
+                            activePanel = if (activePanel == ActivePanel.BORDER) ActivePanel.NONE else ActivePanel.BORDER
+                        }
+                        ToolButton(Icons.Filled.Wallpaper, "Fondo") {
+                            canvas.useAsBackground(selected.id)
+                            activePanel = ActivePanel.NONE
+                        }
+                        ToolButton(Icons.Filled.RoundedCorner, "Bordes", active = activePanel == ActivePanel.EDGE) {
                             activePanel = if (activePanel == ActivePanel.EDGE) ActivePanel.NONE else ActivePanel.EDGE
                         }
                     }
@@ -529,14 +570,17 @@ fun TripCanvasEditor(
                 book = book, pageW = pageW, pageH = pageH,
                 onSelect = { i -> activePanel = ActivePanel.NONE; book.goToPage(i) },
                 onAskRemove = { i -> activePanel = ActivePanel.NONE; book.goToPage(i); confirmDeletePage = true },
-                onAddPage = { activePanel = ActivePanel.NONE; addToNewPages = true; photoPicker() },
+                onAddPage = { activePanel = ActivePanel.NONE; addMode = AddMode.NEW_PAGES; photoPicker() },
             )
 
             // Agregar a esta página. Lo que se hace con UNA capa vive en la columna derecha.
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 fun tap(action: () -> Unit) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); action() }
+                ToolTab(Icons.Outlined.Image, "Fondo", on = false) {
+                    tap { activePanel = ActivePanel.NONE; addMode = AddMode.BACKGROUND; photoPicker() }
+                }
                 ToolTab(Icons.Filled.AddPhotoAlternate, "Foto", on = false) {
-                    tap { activePanel = ActivePanel.NONE; addToNewPages = false; photoPicker() }
+                    tap { activePanel = ActivePanel.NONE; addMode = AddMode.ASK; photoPicker() }
                 }
                 ToolTab(Icons.Outlined.EmojiEmotions, "Stickers", on = activePanel == ActivePanel.STICKERS) {
                     tap { activePanel = if (activePanel == ActivePanel.STICKERS) ActivePanel.NONE else ActivePanel.STICKERS }
@@ -565,7 +609,9 @@ fun TripCanvasEditor(
                     .clickable {
                         activePanel = ActivePanel.NONE
                         if (isTrip) {
-                            val hasContent = canvas.items.isNotEmpty() || book.pages.any { it.itemSnapshots.isNotEmpty() }
+                            val hasContent = canvas.items.isNotEmpty() || canvas.hasPhotoBackground || book.pages.any {
+                                it.itemSnapshots.isNotEmpty() || it.backgroundImageFile?.startsWith("bg_strip_") == false
+                            }
                             if (!hasContent) showNothingToPublish = true
                             else if (signInBeforePublish) showSignIn = true
                             else if (onChoosePlace != null) onChoosePlace()
@@ -616,7 +662,7 @@ fun TripCanvasEditor(
                 onDismissRequest = { showNothingToPublish = false },
                 containerColor = Color.White,
                 title = { Text("Agrega al menos una foto") },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false; addToNewPages = true; photoPicker() }) { Text("Agregar fotos", color = BuddyColor.Brand) } },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false; addMode = AddMode.NEW_PAGES; photoPicker() }) { Text("Agregar fotos", color = BuddyColor.Brand) } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false }) { Text("Cerrar") } },
             )
         }
@@ -651,6 +697,35 @@ fun TripCanvasEditor(
                 },
                 dismissButton = { TextButton(onClick = { confirmDeletePage = false }) { Text("Cancelar") } },
             )
+        }
+        pendingPhotos?.let { photos ->
+            UsarFotoSheet(
+                photos = photos,
+                pageNumber = book.currentPageIndex + 1,
+                nextPageNumber = book.pages.size + 1,
+                onDismiss = { pendingPhotos = null },
+            ) { choice ->
+                pendingPhotos = null
+                val target = book.editingCanvas
+                target.canvasW = pageW; target.canvasH = pageH
+                when (choice) {
+                    UsarFoto.STICKER -> photos.forEach { img ->
+                        target.addPhoto(img, fill = false)
+                        target.items.lastOrNull()?.id?.let { id -> scope.launch { target.makeSticker(id) } }
+                    }
+                    UsarFoto.BACKGROUND -> {
+                        target.setBackgroundPhoto(photos[0])
+                        photos.drop(1).forEach { target.addFramedPhoto(it) }
+                    }
+                    UsarFoto.FRAMED -> photos.forEach { target.addFramedPhoto(it) }
+                    UsarFoto.NEW_PAGE -> photos.forEach { img ->
+                        book.addPage()
+                        val page = book.editingCanvas
+                        page.canvasW = pageW; page.canvasH = pageH
+                        page.addPhoto(img)
+                    }
+                }
+            }
         }
         if (showTextTool) {
             AlertDialog(

@@ -41,12 +41,17 @@ class CanvasState {
     var errorMessage by mutableStateOf<String?>(null)
     var backgroundRGBA by mutableStateOf(listOf(1.0, 1.0, 1.0, 1.0))
     var backgroundBitmap by mutableStateOf<Bitmap?>(null)
+    /** El fondo es una foto del viajero (herramienta «Fondo»), no la franja de Buddy:
+     *  se ve sin velo blanco y se guarda con la página (iOS hasPhotoBackground). */
+    var hasPhotoBackground by mutableStateOf(false)
+    /** El fondo propio tal como está en disco: si no cambió, no se vuelve a guardar. */
+    var savedBackground: Bitmap? = null
     var snapGuides by mutableStateOf<Set<SnapGuide>>(emptySet())
 
     /** Deshacer (iOS checkpoint/undo, 1 Dic 2026): hasta 20 estados. */
     var canUndo by mutableStateOf(false)
         private set
-    private class UndoState(val items: List<CollageItem>, val bg: Bitmap?)
+    private class UndoState(val items: List<CollageItem>, val bg: Bitmap?, val hasBg: Boolean)
     private val undoStack = ArrayDeque<UndoState>()
 
     /** dp — lo fija el editor con el tamaño real de la página. */
@@ -67,7 +72,9 @@ class CanvasState {
 
     // ── Agregar ──────────────────────────────────────────────────────────────
 
-    fun addPhoto(image: Bitmap) {
+    /** [fill]: la primera foto de la página la llena (Diseño 1 foto). Sin fill queda como
+     *  capa suelta (iOS addPhoto(in: .zero)): sticker, con marco o sobre un fondo propio. */
+    fun addPhoto(image: Bitmap, fill: Boolean = true) {
         if (items.size >= MAX_ITEMS) {
             errorMessage = "Máximo $MAX_ITEMS elementos por página. Elimina alguno o crea una página nueva."
             return
@@ -83,7 +90,7 @@ class CanvasState {
         selectedItemId = item.id
 
         // Primera foto de la página → llena todo el espacio (Diseño 1 foto)
-        if (items.count { !it.isSticker } == 1 && canvasW > 0f) {
+        if (fill && items.count { !it.isSticker } == 1 && canvasW > 0f) {
             applyLayout(CanvasLayout.one)
             selectedItemId = item.id
         }
@@ -116,7 +123,9 @@ class CanvasState {
             val j = index(id) ?: return
             items[j] = items[j].copy(bitmap = trimmed, isSticker = true)
         } catch (e: Exception) {
-            errorMessage = e.message ?: "No se pudo recortar el sujeto."
+            // En español y sin jerga (iOS, Keyla 1 Dic 2026): el error de ML Kit llegaba en inglés.
+            android.util.Log.w("CanvasState", "makeSticker", e)
+            errorMessage = "No encontramos a una persona o un objeto claro en esta foto. Prueba con otra."
         } finally {
             isProcessing = false
         }
@@ -323,12 +332,68 @@ class CanvasState {
         selectedItemId = copy.id
     }
 
+    // ── Fondo propio (iOS «Fondo», Keyla 1 Dic 2026) ─────────────────────────
+
+    /** La foto elegida pasa a ser el fondo de la página y sale de los elementos;
+     *  las demás fotos y stickers quedan encima. */
+    fun useAsBackground(id: String) {
+        val item = items.firstOrNull { it.id == id } ?: return
+        if (item.isSticker) return
+        checkpoint()
+        items.removeAll { it.id == id }
+        if (selectedItemId == id) selectedItemId = null
+        applyBackground(item.originalBitmap)
+    }
+
+    /** Foto nueva como fondo (herramienta «Fondo», «¿Cómo quieres usarla?»). */
+    fun setBackgroundPhoto(image: Bitmap) {
+        checkpoint()
+        applyBackground(BitmapEffects.limitedToMaxDimension(image, MAX_IMAGE_PX))
+    }
+
+    private fun applyBackground(image: Bitmap) {
+        backgroundBitmap = image
+        hasPhotoBackground = true
+        // Las fotos que tapaban la página se achican para que el fondo se vea:
+        // quedan en 20 % del lienzo, un poco escalonadas (iOS).
+        val w = if (canvasW > 0f) canvasW else MemoirPage.MAX_WIDTH_DP
+        val h = if (canvasH > 0f) canvasH else MemoirPage.HEIGHT_DP
+        val area = w * h
+        var n = 0f
+        for (i in items.indices) {
+            val it = items[i]
+            if (it.isSticker) continue
+            val aspect = it.bitmap.height.toFloat() / maxOf(it.bitmap.width, 1)
+            val iw = BASE_WIDTH_DP * it.scale; val ih = BASE_WIDTH_DP * aspect * it.scale
+            if (iw * ih < area * 0.4f) continue
+            val k = kotlin.math.sqrt(area * 0.2f / maxOf(iw * ih, 1f))
+            items[i] = it.copy(scale = it.scale * k, x = w * (0.4f + 0.1f * n), y = h * (0.4f + 0.1f * n))
+            n = minOf(n + 1f, 3f)
+        }
+    }
+
+    /** «Pegar encima con marco»: foto chica con borde blanco y un leve giro,
+     *  como una foto impresa sobre el fondo (iOS addFramedPhoto). */
+    fun addFramedPhoto(image: Bitmap) {
+        val before = items.size
+        addPhoto(image, fill = false)
+        if (items.size == before) return
+        val i = items.lastIndex
+        val w = if (canvasW > 0f) canvasW else MemoirPage.MAX_WIDTH_DP
+        val h = if (canvasH > 0f) canvasH else MemoirPage.HEIGHT_DP
+        val deg = listOf(-6f, 5f, -3f, 7f)[items.size % 4]
+        items[i] = items[i].copy(
+            scale = 1.05f, rotationRad = Math.toRadians(deg.toDouble()).toFloat(),
+            x = w * 0.5f, y = h * 0.52f, borderWidth = 6f, borderArgb = 0xFFFFFFFF,
+        )
+    }
+
     // ── Deshacer ─────────────────────────────────────────────────────────────
 
     /** Guarda el estado antes de un cambio (agregar, quitar, fondo, recorte…).
      *  Mover, girar y cambiar tamaño con los dedos no entra: son ajustes finos (iOS). */
     fun checkpoint() {
-        undoStack.addLast(UndoState(items.toList(), backgroundBitmap))
+        undoStack.addLast(UndoState(items.toList(), backgroundBitmap, hasPhotoBackground))
         if (undoStack.size > 20) undoStack.removeFirst()
         canUndo = true
     }
@@ -337,6 +402,7 @@ class CanvasState {
         val st = undoStack.removeLastOrNull() ?: return
         items.clear(); items.addAll(st.items)
         backgroundBitmap = st.bg
+        hasPhotoBackground = st.hasBg
         selectedItemId = null
         canUndo = undoStack.isNotEmpty()
     }

@@ -64,8 +64,29 @@ class MemoirPersistence(private val context: Context) {
     // ── CanvasState ↔ CollagePage ────────────────────────────────────────────
 
     /** Espejo de snapshot(from:existing:): escribe imágenes y arma la página. */
-    fun snapshot(items: List<CollageItem>, backgroundRGBA: List<Double>, existing: CollagePage, journeyId: String): CollagePage {
+    fun snapshot(
+        items: List<CollageItem>, backgroundRGBA: List<Double>, existing: CollagePage, journeyId: String,
+        /** Fondo elegido por el viajero; se guarda con la página como `{pageId}_bg.jpg` (iOS). */
+        photoBackground: Bitmap? = null,
+        /** false si es el mismo que ya está en disco: no se vuelve a comprimir. */
+        writeBackground: Boolean = true,
+    ): CollagePage {
+        val bgName = "${existing.id}_bg.jpg"
+        val bgFile = when {
+            photoBackground != null -> {
+                val f = File(bgDir(journeyId), bgName)
+                if (!writeBackground && f.exists()) bgName
+                else runCatching {
+                    f.outputStream().use { photoBackground.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    bgName
+                }.onFailure { Log.e(TAG, "background failed", it) }.getOrDefault(existing.backgroundImageFile)
+            }
+            // Se deshizo el fondo propio: vuelve la franja de Buddy al abrirla de nuevo.
+            existing.backgroundImageFile?.startsWith("bg_strip_") == false -> null
+            else -> existing.backgroundImageFile
+        }
         return existing.copy(
+            backgroundImageFile = bgFile,
             backgroundRGBA = backgroundRGBA,
             itemSnapshots = items.map { item ->
                 val imgFile = writeImage(item.bitmap, "${item.id}_img", journeyId, force = true)
@@ -123,8 +144,10 @@ class MemoirPersistence(private val context: Context) {
         backgroundRGBA: List<Double>,
         canvasW: Float, canvasH: Float,
         pageId: String, journeyId: String,
+        /** Velo blanco sobre la franja de Buddy; un fondo propio se ve tal cual. */
+        veil: Boolean = true,
     ): String? {
-        val bmp = renderPage(items, backgroundBitmap, backgroundRGBA, canvasW, canvasH, 2f) ?: return null
+        val bmp = renderPage(items, backgroundBitmap, backgroundRGBA, canvasW, canvasH, 2f, veil) ?: return null
         val filename = "${pageId}_thumb.jpg"
         return runCatching {
             File(thumbsDir(journeyId), filename).outputStream().use {
@@ -141,6 +164,7 @@ class MemoirPersistence(private val context: Context) {
         backgroundRGBA: List<Double>,
         canvasW: Float, canvasH: Float,
         scale: Float,
+        veil: Boolean = true,
     ): Bitmap? {
         if (canvasW <= 0f || canvasH <= 0f) return null
         val bmp = Bitmap.createBitmap((canvasW * scale).toInt(), (canvasH * scale).toInt(), Bitmap.Config.ARGB_8888)
@@ -150,7 +174,7 @@ class MemoirPersistence(private val context: Context) {
         // Fondo: strip + velo blanco 55% o color sólido (como iOS)
         if (backgroundBitmap != null) {
             drawCover(canvas, backgroundBitmap, canvasW, canvasH)
-            canvas.drawColor(Color.argb((0.55f * 255).toInt(), 255, 255, 255))
+            if (veil) canvas.drawColor(Color.argb((0.55f * 255).toInt(), 255, 255, 255))
         } else {
             canvas.drawColor(rgbaToArgb(backgroundRGBA).toInt())
         }
