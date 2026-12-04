@@ -108,7 +108,20 @@ class BusinessHomeViewModel @Inject constructor(
         /** Entrada y Lugar turístico de la sede principal: los resúmenes de sus filas (iOS, 3 Dic 2026). */
         val panelEntry: EntryInfo? = null,
         val panelTouristKind: String? = null,
-    )
+        /** spotId -> fotos del dueño, la portada primero (panel «Fotos», iOS 2 Dic 2026). Falta = aún sin leer. */
+        val photos: Map<String, List<OwnerPhoto>> = emptyMap(),
+        /** Fotos guardadas en el teléfono mientras el negocio no tiene ubicación (iOS PendingOwnerPhotos). */
+        val phonePhotos: List<java.io.File> = emptyList(),
+        val photoBusy: Boolean = false,
+        val photoError: String? = null,
+        /** Ya se leyó la categoría del negocio: sin ella, la fila «Descripción y categoría» es obligatoria. */
+        val categoriesLoaded: Boolean = false,
+        /** «Para el visitante» y «Etiquetas»; null = aún sin leer (o sin conexión). */
+        val details: VisitorDetails? = null,
+    ) {
+        val photosLoaded: Boolean get() = spots.all { it.id in photos }
+        val photoCount: Int get() = spots.sumOf { photos[it.id]?.size ?: 0 }
+    }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
     private var loadedFor: String? = null
@@ -134,6 +147,125 @@ class BusinessHomeViewModel @Inject constructor(
             runCatching { api.saveFarmProfile(farmId, FarmProfileBody(about.ifBlank { null }, contact.ifBlank { null })) }
                 .onFailure { _state.update { it.copy(profileSaveError = "No pudimos publicar la descripción. Revisa tu conexión.") } }
         }
+    }
+
+    private suspend fun pushProfile(farmId: String, about: String, contact: String): Boolean =
+        runCatching { api.saveFarmProfile(farmId, FarmProfileBody(about.ifBlank { null }, contact.ifBlank { null })) }.isSuccess
+
+    /** «Editar negocio» (iOS saveBusinessEdit): la descripción y la categoría; [done] true sin errores. */
+    fun saveDescription(farmId: String, about: String, main: String?, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val st = _state.value
+            var ok = true
+            if (about != st.about) {
+                BusinessStore.saveProfile(ctx, farmId, about, st.contact)
+                _state.update { it.copy(about = about) }
+                if (!pushProfile(farmId, about, st.contact)) {
+                    ok = false; _state.update { it.copy(profileSaveError = "No pudimos publicar la descripción. Revisa tu conexión.") }
+                }
+            }
+            if (main != null && main != st.categories?.main) {
+                val r = runCatching { api.setFarmCategories(farmId, FarmCategoriesBody(main, emptyList())) }
+                if (r.isSuccess) _state.update { it.copy(categories = FarmCategories(main, emptyList())) }
+                else { ok = false; _state.update { it.copy(profileSaveError = "No pudimos guardar la categoría. Intenta de nuevo.") } }
+            }
+            if (ok) _state.update { it.copy(profileSaveError = null) }
+            done(ok)
+        }
+    }
+
+    /** WhatsApp privado: se guarda en el teléfono y en el servidor con la descripción de siempre. */
+    fun saveContact(farmId: String, contact: String, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val about = _state.value.about
+            BusinessStore.saveProfile(ctx, farmId, about, contact)
+            _state.update { it.copy(contact = contact) }
+            val ok = pushProfile(farmId, about, contact)
+            _state.update { it.copy(profileSaveError = if (ok) null else "No pudimos publicar la descripción. Revisa tu conexión.") }
+            done(ok)
+        }
+    }
+
+    /** Para el visitante y Etiquetas (iOS saveDetails): la pantalla no se cierra; muestra «Guardado.». */
+    fun saveDetails(farmId: String, d: VisitorDetails, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching { api.saveFarmDetails(farmId, FarmDetailsBody.of(d)) }.isSuccess
+            if (ok) _state.update { it.copy(details = d.normalized()) }
+            done(ok)
+        }
+    }
+
+    // ── Fotos (iOS BusinessPhotosScreen) ──────────────────────────────────
+
+    private fun photoPart(jpeg: ByteArray) =
+        okhttp3.MultipartBody.Part.createFormData("photo", "photo.jpg", okhttp3.RequestBody.create("image/jpeg".toMediaType(), jpeg))
+
+    private suspend fun jpeg(uri: android.net.Uri) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Jpeg.from(ctx, uri) }
+
+    private suspend fun upload(farmId: String, spotId: String, jpeg: ByteArray): String? =
+        api.uploadOwnerPhoto(spotId, photoPart(jpeg), okhttp3.RequestBody.create(null, farmId))
+            .let { (it["photo"] as? kotlinx.serialization.json.JsonObject)?.get("id")?.let { id -> (id as? kotlinx.serialization.json.JsonPrimitive)?.content } }
+
+    private suspend fun reloadPhotos(spotId: String) {
+        runCatching { api.ownerPhotos(spotId).photos.sortedBy { it.position } }.onSuccess { list ->
+            _state.update { st ->
+                st.copy(photos = st.photos + (spotId to list),
+                        covers = list.firstOrNull()?.let { st.covers + (spotId to it.url) } ?: (st.covers - spotId))
+            }
+        }
+    }
+
+    private fun photoJob(block: suspend () -> Unit) {
+        if (_state.value.photoBusy) return
+        _state.update { it.copy(photoBusy = true, photoError = null) }
+        viewModelScope.launch { try { block() } finally { _state.update { it.copy(photoBusy = false) } } }
+    }
+
+    /** Sube fotos a [spotId]; sin ubicación quedan en el teléfono hasta que la haya. [asCover]: la primera va de portada. */
+    fun addPhotos(farmId: String, spotId: String?, uris: List<android.net.Uri>, asCover: Boolean = false) = photoJob {
+        if (spotId == null) {
+            uris.forEach { u -> runCatching { PhonePhotos.add(ctx, farmId, jpeg(u), front = asCover) } }
+            _state.update { it.copy(phonePhotos = PhonePhotos.list(ctx, farmId)) }
+            return@photoJob
+        }
+        var failed = false
+        uris.forEachIndexed { i, u ->
+            val id = runCatching { upload(farmId, spotId, jpeg(u)) }.getOrElse { failed = true; null }
+            if (asCover && i == 0 && id != null) runCatching { api.setOwnerCover(spotId, id, ClaimBody(farmId)) }
+                .onFailure { _state.update { it.copy(photoError = "No pudimos cambiar la portada.") } }
+        }
+        if (failed) _state.update { it.copy(photoError = "No pudimos subir una foto. Intenta de nuevo.") }
+        reloadPhotos(spotId)
+    }
+
+    fun setCover(farmId: String, spotId: String, photoId: String) = photoJob {
+        runCatching { api.setOwnerCover(spotId, photoId, ClaimBody(farmId)) }
+            .onFailure { _state.update { it.copy(photoError = "No pudimos cambiar la portada.") } }
+        reloadPhotos(spotId)
+    }
+
+    fun deletePhoto(farmId: String, spotId: String, photoId: String) = photoJob {
+        runCatching { api.deleteOwnerPhoto(spotId, photoId, farmId) }
+            .onFailure { _state.update { it.copy(photoError = "No pudimos quitar la foto.") } }
+        reloadPhotos(spotId)
+    }
+
+    fun phonePhotoToFront(farmId: String, f: java.io.File) {
+        PhonePhotos.toFront(ctx, farmId, f); _state.update { it.copy(phonePhotos = PhonePhotos.list(ctx, farmId)) }
+    }
+
+    fun removePhonePhoto(farmId: String, f: java.io.File) {
+        f.delete(); _state.update { it.copy(phonePhotos = PhonePhotos.list(ctx, farmId)) }
+    }
+
+    /** Las fotos del teléfono suben a la ubicación principal; cada una se borra solo si subió (iOS flush). */
+    private suspend fun flushPhonePhotos(farmId: String, spotId: String) {
+        val files = PhonePhotos.list(ctx, farmId)
+        if (files.isEmpty()) return
+        files.forEach { f -> if (runCatching { upload(farmId, spotId, f.readBytes()) }.isSuccess) f.delete() }
+        _state.update { it.copy(phonePhotos = PhonePhotos.list(ctx, farmId)) }
+        reloadPhotos(spotId)
     }
 
     /** Lee la entrada y el tipo turístico de la sede principal (al abrir y al volver de sus editores). */
@@ -166,7 +298,11 @@ class BusinessHomeViewModel @Inject constructor(
             if (localAbout.isNotBlank() || localContact.isNotBlank())
                 runCatching { api.saveFarmProfile(farmId, FarmProfileBody(localAbout.ifBlank { null }, localContact.ifBlank { null })) }
         }
-        _state.update { it.copy(hours = server.hours.orEmpty()) }
+        _state.update {
+            it.copy(hours = server.hours.orEmpty(),
+                details = VisitorDetails(server.paymentMethods.orEmpty().toSet(), server.tags.orEmpty(),
+                                         server.attendantName.orEmpty(), server.attendantNote.orEmpty()))
+        }
     }
 
     /** Sede nueva: un lugar de Buddy que es suyo, o uno nuevo propuesto aquí (iOS BusinessLocationPicker). */
@@ -192,7 +328,7 @@ class BusinessHomeViewModel @Inject constructor(
     fun removeLocation(farmId: String, spotId: String) {
         viewModelScope.launch {
             runCatching { api.release(spotId, farmId) }
-                .onSuccess { load(farmId, force = true) }
+                .onSuccess { _state.update { st -> st.copy(spots = st.spots.filter { it.id != spotId }) }; load(farmId, force = true) }
                 .onFailure { actionError.value = "No pudimos quitar la ubicación. Intenta de nuevo." }
         }
     }
@@ -204,8 +340,9 @@ class BusinessHomeViewModel @Inject constructor(
 
     fun load(farmId: String, force: Boolean = false) {
         if (!force && loadedFor == farmId) return
+        // Volver a leer el mismo negocio deja lo que se ve hasta tener lo nuevo (sin parpadeo de «sin ubicación»).
+        if (force && loadedFor == farmId) _state.update { it.copy(loading = true, profileLoading = true) } else _state.value = State()
         loadedFor = farmId
-        _state.value = State()
         viewModelScope.launch {
             val products = runCatching { FincasAuth.products(ctx, farmId) }
             _state.update { it.copy(products = products.getOrDefault(emptyList()), productsError = products.exceptionOrNull()?.message, loading = false) }
@@ -220,9 +357,10 @@ class BusinessHomeViewModel @Inject constructor(
             val cats = runCatching { api.farmCategories(farmId) }.getOrNull()
             val catalog = runCatching { api.catalog().categories }.getOrDefault(emptyList())
             OfferUnits.remember(farmId, cats, catalog)
-            val covers = spots.getOrDefault(emptyList()).mapNotNull { sp ->
-                runCatching { api.ownerPhotos(sp.id).photos.minByOrNull { it.position }?.url }.getOrNull()?.let { sp.id to it }
+            val photos = spots.getOrDefault(emptyList()).mapNotNull { sp ->
+                runCatching { api.ownerPhotos(sp.id).photos.sortedBy { it.position } }.getOrNull()?.let { sp.id to it }
             }.toMap()
+            val covers = photos.mapNotNull { (id, list) -> list.firstOrNull()?.let { id to it.url } }.toMap()
             // El destino de cada lugar (para abrir su mapa): lo que hay alrededor de su punto.
             val pendingIds = mutableSetOf<String>()
             val dests = spots.getOrDefault(emptyList()).filter { it.noPlace != true }.mapNotNull { sp ->
@@ -239,8 +377,11 @@ class BusinessHomeViewModel @Inject constructor(
             }.toMap()
             _state.update {
                 it.copy(spots = spots.getOrDefault(emptyList()), categories = cats, catalog = catalog, profileLoading = false, covers = covers, destinations = dests, cities = cities, pending = pendingIds,
+                    photos = photos, categoriesLoaded = cats != null, phonePhotos = PhonePhotos.list(ctx, farmId),
                     profileError = if (spots.isFailure) "Entra a tu cuenta de Buddy en Yo para ver las ubicaciones." else null)
             }
+            // Las fotos guardadas en el teléfono sin ubicación suben a la principal (iOS flush).
+            spots.getOrNull()?.firstOrNull()?.let { flushPhonePhotos(farmId, it.id) }
         }
     }
 }
@@ -376,24 +517,19 @@ fun BusinessHomeScreen(
             }
         }
         if (section == 0) {
-            item(key = "mi-negocio") { sectionState.SaveableStateProvider("mi-negocio") {
-                MiNegocio(farmId, business.name, s, isLinked = true, onShowProducts = { section = 1 },
-                    onAddLocation = { addingLocation = true },
-                    onSetMain = { sp -> vm.setMain(farmId, sp.id) },
-                    onRemove = { sp -> vm.removeLocation(farmId, sp.id) },
-                    onOpenSpot = { sp ->
-                        onOpenPlace(com.buddy.app.core.data.model.ApiPlaceCard(
-                            id = sp.id, name = sp.name, destinationId = s.destinations[sp.id], lat = sp.lat, lng = sp.lng,
-                            coverUrl = s.covers[sp.id]))
-                    },
-                    onEditHours = { sp -> editingHours = sp },
-                    onSaveProfile = { a, c -> vm.saveProfile(farmId, a, c) },
+            // El panel de iOS (2 Dic 2026): cada fila abre su pantalla encima, sin la barra de pestañas.
+            item(key = "mi-negocio") {
+                BusinessPanel(s, isLinked = true, onShowProducts = { section = 1 },
+                    onOpenSection = { sec -> com.buddy.app.features.place.PlaceNav.open(com.buddy.app.features.place.PlaceNav.Screen.BusinessSection(
+                        com.buddy.app.features.place.PlaceNav.BusinessSectionRoute(farmId, business.name, sec))) },
+                    onOpenHours = { sp -> com.buddy.app.features.place.PlaceNav.open(com.buddy.app.features.place.PlaceNav.Screen.BusinessHours(
+                        com.buddy.app.features.place.PlaceNav.BusinessHoursRoute(farmId, sp.id, sp.name, business.name))) },
                     onEditEntry = { mainSpotId?.let { com.buddy.app.features.place.PlaceNav.open(
                         com.buddy.app.features.place.PlaceNav.Screen.BusinessEntry(editorRoute(it))) } },
                     onEditTourist = { mainSpotId?.let { com.buddy.app.features.place.PlaceNav.open(
                         com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist(editorRoute(it))) } },
-                ) { main, extra -> vm.saveCats(farmId, main, extra) }
-            } }
+                )
+            }
         } else {
             item {
                 Text(
@@ -975,7 +1111,7 @@ data class PickedLocation(val spotId: String?, val name: String, val lat: Double
 /** Paso 2 (iOS, Keyla 26 Nov 2026): ubicación elegida arriba, foto de portada obligatoria con la
  *  misma tarjeta de Inicio como vista previa, y un solo "Guardar ubicación". Nada se guarda antes. */
 @Composable
-private fun AddLocationStep2(picked: PickedLocation, businessName: String, modifier: Modifier,
+internal fun AddLocationStep2(picked: PickedLocation, businessName: String, modifier: Modifier,
                              onBack: () -> Unit, onSave: (android.net.Uri, (Boolean) -> Unit) -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack)
     val ctx = androidx.compose.ui.platform.LocalContext.current

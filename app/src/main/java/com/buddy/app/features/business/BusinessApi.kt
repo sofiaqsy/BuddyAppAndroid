@@ -56,6 +56,10 @@ interface BusinessApi {
     @retrofit2.http.PUT("integrations/fincas/farms/{farmId}/profile")
     suspend fun saveFarmProfile(@Path("farmId") farmId: String, @Body body: FarmProfileBody): kotlinx.serialization.json.JsonObject
 
+    /** Para el visitante y Etiquetas: el mismo perfil; el servidor cambia solo lo enviado (iOS saveDetails). */
+    @retrofit2.http.PUT("integrations/fincas/farms/{farmId}/profile")
+    suspend fun saveFarmDetails(@Path("farmId") farmId: String, @Body body: FarmDetailsBody): kotlinx.serialization.json.JsonObject
+
     @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/hours")
     suspend fun saveSpotHours(@Path("spotId") spotId: String, @Body body: SpotHoursBody): kotlinx.serialization.json.JsonObject
 
@@ -79,7 +83,16 @@ interface BusinessApi {
         fun defaults() = (0..6).map { DayHours(it, it < 6, 8 * 60, 18 * 60) }
     }
 }
-@Serializable data class FarmProfile(val about: String? = null, val contact: String? = null, val hours: Map<String, List<DayHours>>? = null)
+@Serializable data class FarmProfile(
+    val about: String? = null,
+    val contact: String? = null,
+    val hours: Map<String, List<DayHours>>? = null,
+    /** «Para el visitante» y «Etiquetas» (iOS 2 Dic 2026); null = el servidor aún no los envía. */
+    @SerialName("payment_methods") val paymentMethods: List<String>? = null,
+    val tags: List<String>? = null,
+    @SerialName("attendant_name") val attendantName: String? = null,
+    @SerialName("attendant_note") val attendantNote: String? = null,
+)
 @Serializable data class FarmProfileBody(val about: String?, val contact: String?)
 @Serializable data class SpotHoursBody(val farmId: String, val hours: List<DayHours>)
 @Serializable data class SpotInfo(

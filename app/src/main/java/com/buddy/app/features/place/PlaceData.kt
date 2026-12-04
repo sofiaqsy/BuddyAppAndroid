@@ -312,6 +312,13 @@ object PlaceNav {
     data class OwnerEditorRoute(val farmId: String, val spotId: String, val businessName: String,
                                 val onSaved: () -> Unit = {})
 
+    /** Una sección del panel «Mi negocio» a pantalla completa (iOS BusinessProfileEditor.section, 2 Dic 2026). */
+    data class BusinessSectionRoute(val farmId: String, val businessName: String,
+                                    val section: com.buddy.app.features.business.BusinessSection)
+
+    /** El horario de una ubicación (iOS locationBody): desde Horario o desde el paso del panel. */
+    data class BusinessHoursRoute(val farmId: String, val spotId: String, val spotName: String, val businessName: String)
+
     sealed interface Screen {
         data class Tourist(val card: ApiPlaceCard) : Screen
         data class Business(val card: ApiPlaceCard) : Screen
@@ -339,6 +346,10 @@ object PlaceNav {
         /** Mi negocio → Entrada / Lugar turístico: a pantalla completa, sin la barra de pestañas. */
         data class BusinessEntry(val route: OwnerEditorRoute) : Screen
         data class BusinessTourist(val route: OwnerEditorRoute) : Screen
+        /** Mi negocio → Ubicación, Fotos, Descripción y categoría, Horario, Para el visitante,
+         *  Etiquetas o WhatsApp privado. */
+        data class BusinessSection(val route: BusinessSectionRoute) : Screen
+        data class BusinessHours(val route: BusinessHoursRoute) : Screen
     }
 
     /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta

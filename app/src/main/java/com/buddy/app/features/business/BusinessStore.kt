@@ -72,3 +72,30 @@ object BusinessStore {
         _businesses.value.firstOrNull { it.name.equals(name, ignoreCase = true) }?.farmId?.let { activate(ctx, it) }
     }
 }
+
+/**
+ * Fotos del negocio guardadas en el teléfono mientras no tiene ubicación (iOS PendingOwnerPhotos,
+ * carpeta pending-owner-photos/<negocio>). El nombre ordena: la primera es la portada.
+ */
+object PhonePhotos {
+    private fun dir(ctx: android.content.Context, farmId: String) =
+        java.io.File(ctx.filesDir, "pending-owner-photos/$farmId").apply { mkdirs() }
+
+    private fun order(f: java.io.File) = f.nameWithoutExtension.toLongOrNull() ?: Long.MAX_VALUE
+
+    fun list(ctx: android.content.Context, farmId: String): List<java.io.File> =
+        dir(ctx, farmId).listFiles { f -> f.extension == "jpg" }.orEmpty().sortedBy(::order)
+
+    fun add(ctx: android.content.Context, farmId: String, jpeg: ByteArray, front: Boolean = false) {
+        val files = list(ctx, farmId)
+        val n = if (front) (files.firstOrNull()?.let(::order) ?: System.currentTimeMillis()) - 1
+                else maxOf(System.currentTimeMillis(), (files.lastOrNull()?.let(::order) ?: 0L) + 1)
+        java.io.File(dir(ctx, farmId), "$n.jpg").writeBytes(jpeg)
+    }
+
+    fun toFront(ctx: android.content.Context, farmId: String, f: java.io.File) {
+        val first = list(ctx, farmId).firstOrNull() ?: return
+        if (first == f) return
+        f.renameTo(java.io.File(f.parentFile, "${order(first) - 1}.jpg"))
+    }
+}

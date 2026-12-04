@@ -525,6 +525,12 @@ fun BuddyRoot() {
                             com.buddy.app.features.business.BusinessEntryScreen(route = screen.route, onClose = { place.back() })
                         is com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist ->
                             com.buddy.app.features.business.BusinessTouristScreen(route = screen.route, onClose = { place.back() })
+                        // Mi negocio → cada sección del panel (iOS 2 Dic 2026) y el horario de una ubicación.
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessSection ->
+                            com.buddy.app.features.business.BusinessSectionScreen(route = screen.route, onClose = { place.back() },
+                                onOpenPlace = abrirLugar)
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessHours ->
+                            com.buddy.app.features.business.BusinessHoursScreen(route = screen.route, onClose = { place.back() })
                         // Una lista de lugares encima de la ficha (iOS ListadoView).
                         is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
                             com.buddy.app.features.home.inicio.ListadoScreen(

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -530,10 +531,44 @@ private fun EditorScaffold(
     saveEnabled: Boolean, saving: Boolean, hint: String?, onSave: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    BusinessScreenFrame(businessName, title, tag, onClose, bottomBar = {
+        DetailBottomBar {
+            hint?.let { Text(it, fontSize = 12.sp, color = BuddyColor.InkMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+            PrimaryPill(if (saving) "Guardando…" else "Guardar cambios", Modifier.fillMaxWidth().testTag("editorSave"),
+                        enabled = saveEnabled, onClick = onSave)
+        }
+    }) {
+        when {
+            loading -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
+                CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+            }
+            loadFailed -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp)
+                                     .testTag("editorLoadError"),
+                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("No se pudo cargar lo que guardaste. Revisa tu conexión e inténtalo de nuevo.",
+                     fontSize = 14.sp, color = BuddyColor.Verde900)
+                PrimaryPill("Reintentar", Modifier.fillMaxWidth(), minHeight = 44.dp, fontSize = 15.sp, onClick = onRetry)
+            }
+            else -> content()
+        }
+    }
+}
+
+/**
+ * La pantalla de una sección de «Mi negocio» (iOS BusinessScreenHeader): volver, el nombre del
+ * negocio, el título y lo de la sección con scroll; [bottomBar] fija abajo (guardar), si la hay.
+ */
+@Composable
+internal fun BusinessScreenFrame(
+    businessName: String, title: String, tag: String, onClose: () -> Unit,
+    bottomBar: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = if (bottomBar == null) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     Column(Modifier.fillMaxSize().background(BuddyColor.Lienzo).testTag(tag)) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                   .padding(horizontal = 20.dp).padding(top = top + 8.dp, bottom = 24.dp),
+                   .padding(horizontal = 20.dp).padding(top = top + 8.dp, bottom = 24.dp + bottom),
                verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircleBackButton(onClick = onClose, label = "Volver")
@@ -543,25 +578,9 @@ private fun EditorScaffold(
                          color = BuddyColor.Verde900, modifier = Modifier.semantics { heading() })
                 }
             }
-            when {
-                loading -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
-                    CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
-                }
-                loadFailed -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp)
-                                         .testTag("editorLoadError"),
-                                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("No se pudo cargar lo que guardaste. Revisa tu conexión e inténtalo de nuevo.",
-                         fontSize = 14.sp, color = BuddyColor.Verde900)
-                    PrimaryPill("Reintentar", Modifier.fillMaxWidth(), minHeight = 44.dp, fontSize = 15.sp, onClick = onRetry)
-                }
-                else -> content()
-            }
+            content()
         }
-        DetailBottomBar {
-            hint?.let { Text(it, fontSize = 12.sp, color = BuddyColor.InkMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
-            PrimaryPill(if (saving) "Guardando…" else "Guardar cambios", Modifier.fillMaxWidth().testTag("editorSave"),
-                        enabled = saveEnabled, onClick = onSave)
-        }
+        bottomBar?.invoke()
     }
 }
 
