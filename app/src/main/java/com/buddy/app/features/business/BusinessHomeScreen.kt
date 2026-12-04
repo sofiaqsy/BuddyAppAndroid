@@ -41,6 +41,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Terrain
+import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
@@ -100,6 +105,9 @@ class BusinessHomeViewModel @Inject constructor(
         val profileSaveError: String? = null,
         /** Lugares nuevos que esperan aprobación ("En revisión", 26 Nov 2026). */
         val pending: Set<String> = emptySet(),
+        /** Entrada y Lugar turístico de la sede principal: los resúmenes de sus filas (iOS, 3 Dic 2026). */
+        val panelEntry: EntryInfo? = null,
+        val panelTouristKind: String? = null,
     )
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -125,6 +133,15 @@ class BusinessHomeViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { api.saveFarmProfile(farmId, FarmProfileBody(about.ifBlank { null }, contact.ifBlank { null })) }
                 .onFailure { _state.update { it.copy(profileSaveError = "No pudimos publicar la descripción. Revisa tu conexión.") } }
+        }
+    }
+
+    /** Lee la entrada y el tipo turístico de la sede principal (al abrir y al volver de sus editores). */
+    fun loadPanel(spotId: String) {
+        viewModelScope.launch {
+            runCatching { api.spotInfo(spotId) }.onSuccess { i ->
+                _state.update { it.copy(panelEntry = i.entry, panelTouristKind = i.touristKind) }
+            }
         }
     }
 
@@ -240,6 +257,12 @@ fun BusinessHomeScreen(
     val farmId = business.farmId ?: return
     LaunchedEffect(farmId) { vm.load(farmId) }
     val s by vm.state.collectAsState()
+    // La sede principal es la primera (Ubicaciones: «Hacer principal»).
+    val mainSpotId = s.spots.firstOrNull()?.id
+    LaunchedEffect(mainSpotId) { mainSpotId?.let { vm.loadPanel(it) } }
+    // La misma función en cada toque: un doble toque no abre el editor dos veces (PlaceNav.open compara).
+    val onPanelSaved: () -> Unit = remember(mainSpotId) { { mainSpotId?.let(vm::loadPanel) } }
+    fun editorRoute(id: String) = com.buddy.app.features.place.PlaceNav.OwnerEditorRoute(farmId, id, business.name, onPanelSaved)
     var section by remember { mutableIntStateOf(0) }   // 0 Mi negocio · 1 Productos
     // Guarda el estado de "Mi negocio" al cambiar de pestaña: vuelve igual que estaba (Keyla, 26 Nov 2026).
     val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -365,6 +388,10 @@ fun BusinessHomeScreen(
                     },
                     onEditHours = { sp -> editingHours = sp },
                     onSaveProfile = { a, c -> vm.saveProfile(farmId, a, c) },
+                    onEditEntry = { mainSpotId?.let { com.buddy.app.features.place.PlaceNav.open(
+                        com.buddy.app.features.place.PlaceNav.Screen.BusinessEntry(editorRoute(it))) } },
+                    onEditTourist = { mainSpotId?.let { com.buddy.app.features.place.PlaceNav.open(
+                        com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist(editorRoute(it))) } },
                 ) { main, extra -> vm.saveCats(farmId, main, extra) }
             } }
         } else {
@@ -585,6 +612,7 @@ private fun MiNegocio(farmId: String, businessName: String, s: BusinessHomeViewM
                       onShowProducts: () -> Unit, onOpenSpot: (FarmSpot) -> Unit,
                       onAddLocation: () -> Unit, onSetMain: (FarmSpot) -> Unit, onRemove: (FarmSpot) -> Unit,
                       onEditHours: (FarmSpot) -> Unit, onSaveProfile: (String, String) -> Unit,
+                      onEditEntry: () -> Unit = {}, onEditTourist: () -> Unit = {},
                       onSaveCategories: (String, List<String>) -> Unit) {
     // Lo publicado en el servidor (el ViewModel ya subió lo que solo estaba en el teléfono).
     val savedAbout = s.about
@@ -791,9 +819,42 @@ private fun MiNegocio(farmId: String, businessName: String, s: BusinessHomeViewM
                 }
             }
         }
+        // Entrada y Lugar turístico, después del Horario (iOS panel, 3 Dic 2026): de la sede principal.
+        if (s.spots.isNotEmpty()) VisitPanelRows(s.panelEntry, s.panelTouristKind, onEditEntry, onEditTourist)
         s.profileSaveError?.let { Text(it, style = BuddyType.Footnote, color = BuddyColor.ErrorRed) }
         Text("La descripción y el horario se ven en la página de tu lugar. Tu WhatsApp no se muestra.",
             style = BuddyType.Caption1, color = BuddyColor.InkMuted)
+    }
+}
+
+/** Las filas «Entrada» y «Lugar turístico»: cada una abre su pantalla (iOS panelRow). */
+@Composable
+internal fun VisitPanelRows(entry: EntryInfo?, touristKind: String?, onEntry: () -> Unit, onTourist: () -> Unit) {
+    Column(Modifier.fillMaxWidth().shadow(4.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp))
+               .background(BuddyColor.Surface).padding(horizontal = 16.dp).testTag("visitPanelRows")) {
+        PanelRow(Icons.Outlined.ConfirmationNumber, "Entrada", OwnerEditorsLogic.entryRowSummary(entry), done = entry != null,
+                 tag = "panelEntry", onClick = onEntry)
+        HorizontalDivider(color = BuddyColor.Hairline)
+        PanelRow(Icons.Outlined.Terrain, "Lugar turístico", OwnerEditorsLogic.touristRowSummary(touristKind), done = touristKind != null,
+                 tag = "panelTourist", onClick = onTourist)
+    }
+}
+
+@Composable
+private fun PanelRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, summary: String, done: Boolean,
+                     tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(vertical = 12.dp)
+            .semantics(mergeDescendants = true) {}.testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = BuddyColor.Brand, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = BuddyType.Headline, color = BuddyColor.Ink)
+            Text(summary, style = BuddyType.Subhead, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (done) Icon(Icons.Filled.CheckCircle, "Completo", tint = BuddyColor.Success, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(18.dp))
     }
 }
 

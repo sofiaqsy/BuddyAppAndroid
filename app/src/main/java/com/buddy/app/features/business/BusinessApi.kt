@@ -62,6 +62,14 @@ interface BusinessApi {
     /** Público: descripción y horario. Nunca trae el WhatsApp. */
     @GET("integrations/fincas/spots/{spotId}/info")
     suspend fun spotInfo(@Path("spotId") spotId: String): SpotInfo
+
+    /** Negocio · Entrada (Keyla, 3 Dic 2026): precio al llegar, sin reserva. */
+    @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/entry")
+    suspend fun saveSpotEntry(@Path("spotId") spotId: String, @Body body: SpotEntryBody): kotlinx.serialization.json.JsonObject
+
+    /** Negocio · Lugar turístico (Keyla, 3 Dic 2026): tipo y datos de la visita; no la entrada ni la descripción. */
+    @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/tourist")
+    suspend fun saveSpotTourist(@Path("spotId") spotId: String, @Body body: SpotTouristBody): kotlinx.serialization.json.JsonObject
 }
 
 /** 0 = lunes … 6 = domingo; minutos desde medianoche (igual que iOS DayHours). */

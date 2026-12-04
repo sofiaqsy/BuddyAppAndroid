@@ -307,6 +307,11 @@ object PlaceNav {
      *  y la visita del lugar (señal y pasos para llegar). */
     data class TransportRoute(val placeName: String, val businesses: List<ApiPlaceCard>, val visit: VisitInfo?)
 
+    /** Editores del dueño de la sede principal (iOS «Negocio · Entrada» y «Negocio · Lugar
+     *  turístico»). [onSaved]: el panel vuelve a leer sus resúmenes. */
+    data class OwnerEditorRoute(val farmId: String, val spotId: String, val businessName: String,
+                                val onSaved: () -> Unit = {})
+
     sealed interface Screen {
         data class Tourist(val card: ApiPlaceCard) : Screen
         data class Business(val card: ApiPlaceCard) : Screen
@@ -331,6 +336,9 @@ object PlaceNav {
         data class Listado(val route: com.buddy.app.features.home.inicio.InicioNav.ListadoRoute) : Screen
         /** «¿Necesitas transporte?»: los servicios de transporte con «Pedir reserva» (iOS 041729a). */
         data class Transport(val route: TransportRoute) : Screen
+        /** Mi negocio → Entrada / Lugar turístico: a pantalla completa, sin la barra de pestañas. */
+        data class BusinessEntry(val route: OwnerEditorRoute) : Screen
+        data class BusinessTourist(val route: OwnerEditorRoute) : Screen
     }
 
     /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta

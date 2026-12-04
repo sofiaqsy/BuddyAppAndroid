@@ -10,6 +10,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -292,6 +294,10 @@ fun FilterPill(
     modifier: Modifier = Modifier,
     badge: Int? = null,
     height: Dp = 34.dp,
+    /** Borde gris cuando no está elegido (chips de los editores del negocio, iOS chip). */
+    outlined: Boolean = false,
+    /** Check delante del texto cuando está elegido (selección múltiple: «Qué incluye», «Qué llevar»). */
+    check: Boolean = false,
 ) {
     val view = LocalView.current
     val big = height > 34.dp
@@ -299,12 +305,14 @@ fun FilterPill(
         modifier
             .height(height)
             .background(if (selected) BuddyColor.Verde900 else Color.White, CircleShape)
+            .then(if (outlined && !selected) Modifier.border(1.dp, BuddyColor.BordeChip, CircleShape) else Modifier)
             .clickable { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); onClick() }
             .semantics { role = Role.Button; this.selected = selected }
             .padding(horizontal = if (big) 16.dp else 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (check && selected) 5.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (check && selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
         Text(title, style = TextStyle(fontSize = if (big) 14.sp else 13.sp, fontWeight = FontWeight.SemiBold),
              color = if (selected) Color.White else BuddyColor.Verde900, maxLines = 1)
         if (badge != null && badge > 0) {

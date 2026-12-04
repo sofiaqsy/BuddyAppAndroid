@@ -520,6 +520,11 @@ fun BuddyRoot() {
                         // «¿Necesitas transporte?» → Transporte (iOS TransportListView); volver regresa a la ficha.
                         is com.buddy.app.features.place.PlaceNav.Screen.Transport ->
                             com.buddy.app.features.place.TransportListScreen(route = screen.route, onClose = { place.back() })
+                        // Mi negocio → Entrada / Lugar turístico (iOS 3fd4ed3).
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessEntry ->
+                            com.buddy.app.features.business.BusinessEntryScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist ->
+                            com.buddy.app.features.business.BusinessTouristScreen(route = screen.route, onClose = { place.back() })
                         // Una lista de lugares encima de la ficha (iOS ListadoView).
                         is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
                             com.buddy.app.features.home.inicio.ListadoScreen(
