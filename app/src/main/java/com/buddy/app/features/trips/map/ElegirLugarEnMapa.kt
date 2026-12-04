@@ -114,8 +114,11 @@ fun ElegirLugarEnMapa(
     fixedName: String? = null,
     /** Texto del botón para un punto nuevo (Agregar ubicación en 2 pasos: "Siguiente"). */
     proposeTitle: String? = null,
-    /** Rótulo sobre el nombre de un punto nuevo (Recomendar: "¿NO ESTÁ EN BUDDY? SUGIÉRELO"). */
+    /** Rótulo sobre el nombre de un punto nuevo (Recomendar: "¿NO ESTÁ EN BUDDY? SUGIÉRELO";
+     *  Mover el punto: "MOVER EL PUNTO"). Vacío = sin rótulo. */
     newEyebrow: String = "NUEVO LUGAR",
+    /** Texto del botón al tocar un lugar de Buddy (iOS pickTitle; Mover el punto: "Guardar aquí"). */
+    pickTitle: String? = null,
     viewModel: TripMapViewModel = hiltViewModel(),
 ) {
     val scope = rememberCoroutineScope()
@@ -594,7 +597,7 @@ fun ElegirLugarEnMapa(
                     }
                     Spacer(Modifier.height(Spacing.md))
                     BotonPrincipal(
-                        texto = if (fixedName != null) "Es mi negocio" else "Elegir este lugar",
+                        texto = pickTitle ?: if (fixedName != null) "Es mi negocio" else "Elegir este lugar",
                         habilitado = !isSubmitting,
                         cargando = false,
                         onClick = {
@@ -636,7 +639,7 @@ fun ElegirLugarEnMapa(
                         }
                         Spacer(Modifier.height(Spacing.sm))
                     }
-                    if (fixedName == null && newEyebrow.isNotEmpty()) {
+                    if (newEyebrow.isNotEmpty()) {
                         Text(newEyebrow, style = BuddyType.Eyebrow, color = BuddyColor.InkMuted)
                         Spacer(Modifier.height(Spacing.sm))
                     }

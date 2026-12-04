@@ -531,6 +531,13 @@ fun BuddyRoot() {
                                 onOpenPlace = abrirLugar)
                         is com.buddy.app.features.place.PlaceNav.Screen.BusinessHours ->
                             com.buddy.app.features.business.BusinessHoursScreen(route = screen.route, onClose = { place.back() })
+                        // Mi negocio → Ubicación: el punto, «Sin local físico» y «Agregar ubicación» (iOS 2 Dic 2026).
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessLocationMap ->
+                            com.buddy.app.features.business.BusinessLocationMapScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessNoPlace ->
+                            com.buddy.app.features.business.BusinessNoPlaceScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessAddLocation ->
+                            com.buddy.app.features.business.BusinessAddLocationScreen(route = screen.route, onClose = { place.back() })
                         // Una lista de lugares encima de la ficha (iOS ListadoView).
                         is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
                             com.buddy.app.features.home.inicio.ListadoScreen(

@@ -319,6 +319,11 @@ object PlaceNav {
     /** El horario de una ubicación (iOS locationBody): desde Horario o desde el paso del panel. */
     data class BusinessHoursRoute(val farmId: String, val spotId: String, val spotName: String, val businessName: String)
 
+    /** Mi negocio → Ubicación: una ubicación con punto (iOS BusinessLocationMapScreen), la de «Sin local
+     *  físico» (iOS BusinessNoPlaceScreen) o «Agregar ubicación» en 2 pasos (iOS BusinessLocationPicker).
+     *  [spotId] solo para la ubicación con punto. */
+    data class BusinessLocationRoute(val farmId: String, val businessName: String, val spotId: String = "")
+
     sealed interface Screen {
         data class Tourist(val card: ApiPlaceCard) : Screen
         data class Business(val card: ApiPlaceCard) : Screen
@@ -350,6 +355,9 @@ object PlaceNav {
          *  Etiquetas o WhatsApp privado. */
         data class BusinessSection(val route: BusinessSectionRoute) : Screen
         data class BusinessHours(val route: BusinessHoursRoute) : Screen
+        data class BusinessLocationMap(val route: BusinessLocationRoute) : Screen
+        data class BusinessNoPlace(val route: BusinessLocationRoute) : Screen
+        data class BusinessAddLocation(val route: BusinessLocationRoute) : Screen
     }
 
     /** [spotId]: el lugar ya elegido al abrir (el dueño que edita, Recomendar); [spot] su tarjeta

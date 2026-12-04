@@ -1,6 +1,5 @@
 package com.buddy.app.features.business
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +77,7 @@ import com.buddy.app.core.designsystem.components.FilterPill
 import com.buddy.app.core.designsystem.components.LocationPin
 import com.buddy.app.core.designsystem.components.rememberPhotoCapture
 import com.buddy.app.features.place.Eyebrow
+import com.buddy.app.features.place.PlaceNav
 import com.buddy.app.features.profile.dashed
 import com.buddy.app.features.trips.map.anclaVerticalDelPin
 import com.buddy.app.features.trips.map.pinDeLugar
@@ -88,7 +91,8 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 
 // Mi negocio → Fotos (iOS BusinessPhotosScreen) y Ubicación (iOS BusinessLocationEmptyScreen y
-// locationsMapList), 2 Dic 2026. Mover el punto, la referencia y «Sin local físico» llegan después.
+// locationsMapList), 2 Dic 2026. La ubicación con punto, «Sin local físico» y «Agregar ubicación»
+// están en BusinessLocationScreens.kt.
 
 private const val MaxPhotos = 10
 private const val VillaRicaLat = -10.7351432
@@ -250,44 +254,32 @@ private fun AddTile(enabled: Boolean, onClick: () -> Unit) {
 
 // ── Ubicación ───────────────────────────────────────────────────────────────
 
-/** Ubicación con el flujo de agregar de Android (mapa y confirmación con portada) dentro de la misma pantalla. */
+/** Ubicación: la tarjeta vacía o la lista. Agregar, abrir y editar abren sus pantallas encima (iOS 2 Dic 2026). */
 @Composable
 internal fun BusinessLocationsSection(
     farmId: String, businessName: String, s: BusinessHomeViewModel.State, vm: BusinessHomeViewModel,
-    onClose: () -> Unit, onOpenPlace: (ApiPlaceCard) -> Unit,
+    onClose: () -> Unit, @Suppress("UNUSED_PARAMETER") onOpenPlace: (ApiPlaceCard) -> Unit,
 ) {
-    var adding by rememberSaveable { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<PickedLocation?>(null) }
-    if (adding) {
-        BackHandler { if (picked != null) picked = null else adding = false }
-        val p = picked
-        if (p != null) AddLocationStep2(p, businessName, Modifier, onBack = { picked = null }, onSave = { photo, done ->
-            vm.addLocation(farmId, p.spotId, p.name, p.lat, p.lng, photo) { ok -> done(ok); if (ok) { picked = null; adding = false } }
-        }) else {
-            val start = s.spots.firstOrNull()
-            com.buddy.app.features.trips.map.ElegirLugarEnMapa(
-                initialLat = start?.lat ?: VillaRicaLat, initialLng = start?.lng ?: VillaRicaLng,
-                categories = emptyList(), isSubmitting = false, errorMessage = null,
-                onBack = { adding = false },
-                onPickSpot = { sp -> picked = PickedLocation(sp.id, sp.name, sp.lat ?: 0.0, sp.lng ?: 0.0, sp.name) },
-                onProposeAt = { nombre, _, lat, lng -> picked = PickedLocation(null, nombre.ifBlank { businessName }, lat, lng, null) },
-                title = "Agregar ubicación", fixedName = businessName, proposeTitle = "Siguiente",
-            )
-        }
-        return
+    val route = PlaceNav.BusinessLocationRoute(farmId, businessName)
+    // Las ciudades de las ubicaciones sin local, para su fila (iOS loadCities).
+    val noPlaceIds = s.spots.filter { it.noPlace == true }.map { it.id }
+    LaunchedEffect(noPlaceIds) { noPlaceIds.forEach(vm::loadCoverage) }
+    // Tocar la fila o «Editar»: la ubicación con punto o «Sin local físico» (iOS locationEditor).
+    val open: (FarmSpot) -> Unit = { sp ->
+        PlaceNav.open(if (sp.noPlace == true) PlaceNav.Screen.BusinessNoPlace(route)
+                      else PlaceNav.Screen.BusinessLocationMap(route.copy(spotId = sp.id)))
     }
-    LocationsContent(businessName, s, onClose, onAdd = { adding = true },
-        onOpen = { sp ->
-            if (sp.noPlace != true) onOpenPlace(ApiPlaceCard(id = sp.id, name = sp.name, destinationId = s.destinations[sp.id],
-                                                             lat = sp.lat, lng = sp.lng, coverUrl = s.covers[sp.id]))
-        },
-        onSetMain = { vm.setMain(farmId, it.id) }, onRemove = { vm.removeLocation(farmId, it.id) })
+    LocationsContent(businessName, s, onClose,
+        onAdd = { PlaceNav.open(PlaceNav.Screen.BusinessAddLocation(route)) },
+        onNoPlace = { PlaceNav.open(PlaceNav.Screen.BusinessNoPlace(route)) },
+        onOpen = open, onSetMain = { vm.setMain(farmId, it.id) }, onRemove = { vm.removeLocation(farmId, it.id) })
 }
 
 @Composable
 internal fun LocationsContent(
     businessName: String, s: BusinessHomeViewModel.State, onClose: () -> Unit, onAdd: () -> Unit,
     onOpen: (FarmSpot) -> Unit, onSetMain: (FarmSpot) -> Unit, onRemove: (FarmSpot) -> Unit,
+    onNoPlace: () -> Unit = {},
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -322,6 +314,11 @@ internal fun LocationsContent(
                     Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Agregar ubicación", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                Box(Modifier.heightIn(min = 44.dp).clickable(onClick = onNoPlace).semantics(mergeDescendants = true) { role = Role.Button }
+                        .padding(horizontal = 12.dp).testTag("emptyNoPlace"), Alignment.Center) {
+                    Text("No tengo local físico", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900,
+                         textDecoration = TextDecoration.Underline)
                 }
             }
         }
@@ -382,7 +379,7 @@ private fun LocationRow(sp: FarmSpot, isMain: Boolean, s: BusinessHomeViewModel.
                 if (isMain) Text("PRINCIPAL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = BuddyColor.Verde900,
                                  modifier = Modifier.clip(CircleShape).background(BuddyColor.PaleSage).padding(horizontal = 8.dp, vertical = 4.dp))
             }
-            Text(if (sp.noPlace == true) "Sin local físico" else s.cities[sp.id] ?: "Punto en el mapa", fontSize = 12.sp,
+            Text(if (sp.noPlace == true) LocationPickerLogic.noPlaceSubtitle(s.coverage[sp.id]) else s.cities[sp.id] ?: "Punto en el mapa", fontSize = 12.sp,
                  color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(s.hours[sp.id]?.let { HoursSummary.text(it) } ?: "Sin horario", fontSize = 12.sp, color = BuddyColor.Ink,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -393,6 +390,8 @@ private fun LocationRow(sp: FarmSpot, isMain: Boolean, s: BusinessHomeViewModel.
                 Icon(Icons.Filled.MoreHoriz, null, tint = BuddyColor.Verde900, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Editar") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                                 onClick = { menu = false; onOpen(sp) })
                 if (!isMain) DropdownMenuItem(text = { Text("Hacer principal") }, leadingIcon = { Icon(Icons.Outlined.StarOutline, null) },
                                               onClick = { menu = false; onSetMain(sp) })
                 DropdownMenuItem(text = { Text("Quitar ubicación", color = BuddyColor.ErrorRed) },
@@ -404,7 +403,7 @@ private fun LocationRow(sp: FarmSpot, isMain: Boolean, s: BusinessHomeViewModel.
 
 /** El encabezado en tarjeta blanca sobre el mapa (iOS BusinessMapHeader). */
 @Composable
-private fun MapHeader(businessName: String, title: String, onClose: () -> Unit, modifier: Modifier) {
+internal fun MapHeader(businessName: String, title: String, onClose: () -> Unit, modifier: Modifier) {
     Row(modifier.padding(horizontal = 16.dp).padding(top = 8.dp).fillMaxWidth()
             .shadow(12.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
             .clip(RoundedCornerShape(20.dp)).background(Color.White).padding(12.dp),
@@ -420,7 +419,7 @@ private fun MapHeader(businessName: String, title: String, onClose: () -> Unit, 
 
 /** Mapa quieto con un pin con nombre por ubicación; sin ubicaciones, Villa Rica. Las de arriba quedan visibles. */
 @Composable
-private fun SpotsMap(spots: List<FarmSpot>, modifier: Modifier) {
+internal fun SpotsMap(spots: List<FarmSpot>, modifier: Modifier, zoom: Double = 15.0) {
     val mapRef = remember { mutableStateOf<MapView?>(null) }
     DisposableEffect(Unit) { onDispose { mapRef.value?.onDetach() } }
     val key = spots.joinToString { "${it.id}:${it.lat}:${it.lng}" }
@@ -435,7 +434,7 @@ private fun SpotsMap(spots: List<FarmSpot>, modifier: Modifier) {
                 usarTonosBuddy()
                 setMultiTouchControls(false)
                 zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-                controller.setZoom(15.0)
+                controller.setZoom(zoom)
                 controller.setCenter(GeoPoint(VillaRicaLat, VillaRicaLng))
                 mapRef.value = this
             }

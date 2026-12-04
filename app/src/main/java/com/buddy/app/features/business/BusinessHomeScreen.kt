@@ -78,6 +78,7 @@ class BusinessHomeViewModel @Inject constructor(
     private val api: BusinessApi,
     private val mapApi: com.buddy.app.features.trips.map.MapApi,
     private val homeApi: com.buddy.app.features.home.data.HomeApi,
+    private val location: com.buddy.app.core.location.LocationProvider,
     @ApplicationContext private val ctx: Context,
 ) : ViewModel() {
     data class State(
@@ -118,6 +119,11 @@ class BusinessHomeViewModel @Inject constructor(
         val categoriesLoaded: Boolean = false,
         /** «Para el visitante» y «Etiquetas»; null = aún sin leer (o sin conexión). */
         val details: VisitorDetails? = null,
+        /** Ubicación (iOS 2 Dic 2026): spotId -> referencia para llegar, formas de encontrarte sin local
+         *  y ciudades donde atiende. Lo del servidor gana. */
+        val references: Map<String, String> = emptyMap(),
+        val reachModes: Map<String, List<String>> = emptyMap(),
+        val coverage: Map<String, List<CoverageDestination>> = emptyMap(),
     ) {
         val photosLoaded: Boolean get() = spots.all { it.id in photos }
         val photoCount: Int get() = spots.sumOf { photos[it.id]?.size ?: 0 }
@@ -333,6 +339,118 @@ class BusinessHomeViewModel @Inject constructor(
         }
     }
 
+    // ── Ubicación: el punto, la referencia, «Sin local físico» y «Agregar ubicación» (iOS 2 Dic 2026) ──
+
+    /** La referencia y las formas de encontrarte guardadas en el servidor (iOS loadReference / loadModes). */
+    fun loadPlaceInfo(spotId: String) {
+        viewModelScope.launch {
+            runCatching { api.spotInfo(spotId) }.onSuccess { i ->
+                _state.update { st ->
+                    st.copy(references = i.reference?.takeIf { it.isNotBlank() }?.let { st.references + (spotId to it) } ?: st.references,
+                            reachModes = if (i.reachModes.isEmpty()) st.reachModes else st.reachModes + (spotId to i.reachModes.sorted()))
+                }
+            }
+        }
+    }
+
+    /** Las ciudades donde atiende una ubicación sin local (iOS CoverageStore). */
+    fun loadCoverage(spotId: String) {
+        viewModelScope.launch {
+            runCatching { api.coverage(spotId).destinations }
+                .onSuccess { d -> _state.update { it.copy(coverage = it.coverage + (spotId to d)) } }
+        }
+    }
+
+    /** Mover el punto, la referencia o cómo te encuentran (iOS saveSpotPlace). Solo cambia lo enviado. */
+    fun savePlace(farmId: String, spotId: String, lat: Double? = null, lng: Double? = null, reference: String? = null,
+                  reachModes: List<String>? = null, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.saveSpotPlace(spotId, SpotPlaceBody(farmId, lat, lng, reference, reachModes)) }
+                .onSuccess {
+                    _state.update { st ->
+                        st.copy(
+                            spots = if (lat != null && lng != null) st.spots.map { if (it.id == spotId) it.copy(lat = lat, lng = lng) else it } else st.spots,
+                            references = when {
+                                reference == null -> st.references
+                                reference.isEmpty() -> st.references - spotId
+                                else -> st.references + (spotId to reference)
+                            },
+                            reachModes = reachModes?.let { st.reachModes + (spotId to it) } ?: st.reachModes,
+                        )
+                    }
+                    done(true)
+                }
+                .onFailure { done(false) }
+        }
+    }
+
+    /** Una ubicación con punto: la elegida en el mapa (se reclama) o una nueva (se propone y se reclama).
+     *  [done] recibe el aviso de error, o null si quedó guardada (iOS BusinessLocationPicker.saveAll). */
+    fun claimLocation(farmId: String, spotId: String?, name: String, lat: Double, lng: Double, done: (String?) -> Unit) {
+        val st = _state.value
+        if (st.spots.any { (spotId != null && it.id.equals(spotId, true)) ||
+                           (it.noPlace != true && kotlin.math.abs(it.lat - lat) < 0.00005 && kotlin.math.abs(it.lng - lng) < 0.00005) }) {
+            done(LocationPickerLogic.AlreadyListed); return
+        }
+        viewModelScope.launch {
+            var id = spotId
+            val r = runCatching {
+                if (id == null) id = homeApi.proposeSpot(com.buddy.app.features.home.data.ProposeSpotBody(name.trim(), lat, lng)).id
+                api.claim(id!!, ClaimBody(farmId))
+            }
+            if (r.isFailure) { done(if (id == null) LocationPickerLogic.CreateFailed else LocationPickerLogic.ClaimFailed); return@launch }
+            _state.update { s -> s.copy(spots = s.spots + FarmSpot(id!!, name.trim(), lat, lng)) }
+            done(null)
+            load(farmId, force = true)
+        }
+    }
+
+    /** «No tengo local físico»: un lugar en las ciudades donde atiende, sin punto (iOS createAreaSpot).
+     *  Con [reachModes] (desde «Sin local físico») también guarda cómo te encuentran; si eso falla, el
+     *  lugar ya existe y se reintenta al volver a guardar (iOS). */
+    fun createNoPlace(farmId: String, name: String, destinationIds: List<String>, reachModes: List<String>?,
+                      done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            runCatching { api.createAreaSpot(AreaSpotBody(farmId, name, destinationIds)).spot }
+                .onSuccess { spot ->
+                    if (reachModes != null) runCatching { api.saveSpotPlace(spot.id, SpotPlaceBody(farmId, reachModes = reachModes)) }
+                    _state.update { st ->
+                        st.copy(spots = st.spots + FarmSpot(spot.id, spot.name, spot.lat, spot.lng, noPlace = true),
+                                reachModes = reachModes?.let { st.reachModes + (spot.id to it) } ?: st.reachModes,
+                                coverage = st.coverage - spot.id)
+                    }
+                    done(true)
+                    load(farmId, force = true)
+                }
+                .onFailure { done(false) }
+        }
+    }
+
+    /** «Sin local físico» sin ubicación: la zona de Villa Rica, la misma resolución que Inicio (iOS). */
+    fun createNoPlaceInVillaRica(farmId: String, name: String, reachModes: List<String>, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val dest = resolveCity(LocationPickerLogic.VillaRicaLat, LocationPickerLogic.VillaRicaLng)
+            createNoPlace(farmId, name, listOfNotNull(dest?.id), reachModes, done)
+        }
+    }
+
+    suspend fun currentLocation(): com.buddy.app.core.location.UserLocation? = runCatching { location.currentLocation() }.getOrNull()
+    fun hasLocationPermission(): Boolean = location.hasPermission()
+
+    /** La ciudad (destino) de un punto; null sin red o fuera de los destinos (204). */
+    suspend fun resolveCity(lat: Double, lng: Double): CoverageDestination? =
+        runCatching { homeApi.resolveLocation(com.buddy.app.features.home.data.ResolveRequest(lat, lng)).body() }.getOrNull()
+            ?.let { CoverageDestination(it.destinationId, it.destinationName) }
+
+    /** Negocios a 60 m de un punto nuevo: «¿Tu negocio ya está en Buddy?» (iOS checkBeforeNew). */
+    suspend fun businessesNear(lat: Double, lng: Double): List<com.buddy.app.features.home.data.ApiNearbySpot> =
+        runCatching { homeApi.nearbySpots(lat, lng, 60).spots }.getOrDefault(emptyList())
+
+    /** El buscador de ciudades: solo destinos, sin repetir (iOS DestinationChipsPicker.search). */
+    suspend fun searchCities(q: String): List<CoverageDestination> =
+        runCatching { api.searchDestinations(q, 8).items }.getOrDefault(emptyList())
+            .let(LocationPickerLogic::cityResults)
+
     fun setMain(farmId: String, spotId: String) {
         BusinessStore.setMainSpot(ctx, farmId, spotId)
         _state.update { st -> st.copy(spots = st.spots.sortedByDescending { it.id == spotId }) }
@@ -440,7 +558,7 @@ fun BusinessHomeScreen(
                 onProposeAt = { nombre, _, lat, lng -> picked = PickedLocation(null, nombre.ifBlank { business.name }, lat, lng, null) },
                 // Mismo diseño que Compartir un lugar (Keyla, 25 Nov 2026).
                 title = "Agregar ubicación",
-                fixedName = business.name,
+                fixedName = business.name, newEyebrow = "",
                 proposeTitle = "Siguiente",
             )
         }

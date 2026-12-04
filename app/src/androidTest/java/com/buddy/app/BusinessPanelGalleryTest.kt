@@ -224,16 +224,27 @@ class BusinessPanelGalleryTest {
 
     @Test fun locations_emptyAndList() {
         var removed: FarmSpot? = null
+        var opened: FarmSpot? = null
+        var noPlace = 0
         var s by mutableStateOf(loaded)
-        compose.setContent { LocationsContent("Lunayesitos", s, {}, {}, {}, {}, { removed = it }) }
+        compose.setContent {
+            LocationsContent("Lunayesitos", s, onClose = {}, onAdd = {}, onOpen = { opened = it }, onSetMain = {},
+                             onRemove = { removed = it }, onNoPlace = { noPlace++ })
+        }
         compose.onNode(hasText("Aún no estás en el mapa")).assertExists()
         shot("panel-9-locations-empty")
+        compose.onNodeWithTag("emptyNoPlace").performClick()
+        assertEquals(1, noPlace)
         s = loaded.copy(spots = listOf(spot, spot2), cities = mapOf("s1" to "Villa Rica"), hours = mapOf("s1" to DayHours.defaults()))
         compose.onAllNodesWithTag("locationRow").assertCountEquals(2)
         compose.onNode(hasText("PRINCIPAL")).assertExists()
         compose.onNode(hasText("Sin horario")).assertExists()
         compose.waitForIdle()
         shot("panel-10-locations")
+        // «Editar» abre la misma pantalla que tocar la fila (iOS locationEditor).
+        compose.onNodeWithContentDescription("Opciones de Tienda en la plaza").performClick()
+        compose.onNodeWithText("Editar").performClick()
+        assertEquals("s2", opened?.id)
         compose.onNodeWithContentDescription("Opciones de Tienda en la plaza").performClick()
         compose.onNodeWithText("Hacer principal").assertExists()
         compose.onNodeWithText("Quitar ubicación").performClick()

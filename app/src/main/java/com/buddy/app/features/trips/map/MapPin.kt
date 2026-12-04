@@ -30,6 +30,8 @@ fun pinDeLugar(
     conNombre: Boolean = seleccionado,
     /** Categoría del lugar: su ícono de Buddy (o el de Material si aún no tiene). */
     categoria: String? = null,
+    /** Sin categoría: este ícono en vez del edificio (Mi negocio · Ubicación: la tienda, iOS «storefront.fill»). */
+    iconoSinCategoria: androidx.compose.ui.graphics.vector.ImageVector? = null,
 ): Drawable {
     val m = MedidasPin(contexto, seleccionado, conNombre && nombre.isNotEmpty())
     val texto = if (m.conEtiqueta) recortar(nombre, m.letra, m.px(170f) - m.padH * 2) else null
@@ -85,7 +87,7 @@ fun pinDeLugar(
     } else {
         // Sin dibujo propio: el de Material; sin categoría, el edificio (iOS building.columns).
         val material = categoria?.let { com.buddy.app.core.designsystem.CategoryIcons.material(it) }
-            ?: androidx.compose.material.icons.Icons.Outlined.AccountBalance
+            ?: iconoSinCategoria ?: androidx.compose.material.icons.Icons.Outlined.AccountBalance
         dibujarIcono(canvas, material, cx, top + lado / 2f, m.anchoGota * 0.4f, BLANCO)
     }
 

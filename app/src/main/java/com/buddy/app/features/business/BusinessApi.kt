@@ -74,7 +74,42 @@ interface BusinessApi {
     /** Negocio · Lugar turístico (Keyla, 3 Dic 2026): tipo y datos de la visita; no la entrada ni la descripción. */
     @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/tourist")
     suspend fun saveSpotTourist(@Path("spotId") spotId: String, @Body body: SpotTouristBody): kotlinx.serialization.json.JsonObject
+
+    // Ubicación (iOS saveSpotPlace, createAreaSpot, fetchCoverage; 2 Dic 2026).
+    /** Mover el punto, la referencia o, sin local, cómo te encuentran. Solo cambia lo enviado. */
+    @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/place")
+    suspend fun saveSpotPlace(@Path("spotId") spotId: String, @Body body: SpotPlaceBody): kotlinx.serialization.json.JsonObject
+
+    /** «No tengo local físico»: un lugar sin punto en el mapa, en las ciudades donde atiende. */
+    @POST("integrations/fincas/area-spots")
+    suspend fun createAreaSpot(@Body body: AreaSpotBody): AreaSpotAnswer
+
+    /** Ciudades (destinos) donde atiende un lugar sin local. */
+    @GET("integrations/fincas/spots/{spotId}/coverage")
+    suspend fun coverage(@Path("spotId") spotId: String): CoverageAnswer
+
+    /** Buscador de destinos (iOS searchDestinations): mezcla destinos y lugares; `source` los distingue. */
+    @GET("destinations")
+    suspend fun searchDestinations(@retrofit2.http.Query("q") q: String, @retrofit2.http.Query("limit") limit: Int = 8): DestinationHits
 }
+
+/** Lo que no se manda queda igual: sin encodeDefaults, los null no viajan (iOS manda solo lo que cambia). */
+@Serializable data class SpotPlaceBody(
+    val farmId: String,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val reference: String? = null,
+    val reachModes: List<String>? = null,
+)
+@Serializable data class AreaSpotBody(val farmId: String, val name: String, val destinationIds: List<String>)
+@Serializable data class AreaSpotAnswer(val spot: AreaSpot)
+@Serializable data class AreaSpot(val id: String, val name: String, val lat: Double = 0.0, val lng: Double = 0.0,
+                                  val destinationId: String? = null)
+@Serializable data class CoverageAnswer(val destinations: List<CoverageDestination> = emptyList())
+/** Destino (distrito) donde atiende un negocio. */
+@Serializable data class CoverageDestination(val id: String, val name: String? = null)
+@Serializable data class DestinationHits(val items: List<DestinationHit> = emptyList())
+@Serializable data class DestinationHit(val id: String, val name: String, val source: String? = null)
 
 /** 0 = lunes … 6 = domingo; minutos desde medianoche (igual que iOS DayHours). */
 @Serializable data class DayHours(val day: Int, val open: Boolean, val from: Int, val to: Int) {

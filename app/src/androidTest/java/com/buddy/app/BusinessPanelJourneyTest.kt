@@ -74,4 +74,23 @@ class BusinessPanelJourneyTest {
         rule.runOnUiThread { PlaceNav.back() }
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("hoursEditor").fetchSemanticsNodes().isEmpty() }
     }
+
+    /** Ubicación (paso 17): la ubicación con punto, «Sin local físico» y «Agregar ubicación». Solo abren
+     *  y cierran: nunca tocan «Guardar», «Mover el punto» ni «Guardar ubicación». */
+    @Test fun locationScreens_openOverTabs_andCloseWithBack() {
+        waitFor("inicioSearch", 25_000)
+        val route = PlaceNav.BusinessLocationRoute("00000000-0000-0000-0000-00000000f001", "Negocio de prueba")
+        val screens = listOf(
+            PlaceNav.Screen.BusinessLocationMap(route.copy(spotId = "00000000-0000-0000-0000-0000000000s1")) to "locationMap",
+            PlaceNav.Screen.BusinessNoPlace(route) to "noPlaceScreen",
+            PlaceNav.Screen.BusinessAddLocation(route) to "addLocationFlow",
+        )
+        screens.forEach { (screen, tag) ->
+            rule.runOnUiThread { PlaceNav.open(screen) }
+            waitFor(tag)
+            shot("journey-$tag")
+            rule.onNode(hasContentDescription("Volver") and hasAnyAncestor(hasTestTag(tag))).performClick()
+            rule.waitUntil(5_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        }
+    }
 }
