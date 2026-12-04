@@ -124,8 +124,25 @@ class MemoirPersistence(private val context: Context) {
         canvasW: Float, canvasH: Float,
         pageId: String, journeyId: String,
     ): String? {
+        val bmp = renderPage(items, backgroundBitmap, backgroundRGBA, canvasW, canvasH, 2f) ?: return null
+        val filename = "${pageId}_thumb.jpg"
+        return runCatching {
+            File(thumbsDir(journeyId), filename).outputStream().use {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 82, it)
+            }
+            filename
+        }.onFailure { Log.e(TAG, "thumbnail failed", it) }.getOrNull()
+    }
+
+    /** La página dibujada en memoria; [scale] px por dp (miniaturas de la tira: pequeño). */
+    fun renderPage(
+        items: List<CollageItem>,
+        backgroundBitmap: Bitmap?,
+        backgroundRGBA: List<Double>,
+        canvasW: Float, canvasH: Float,
+        scale: Float,
+    ): Bitmap? {
         if (canvasW <= 0f || canvasH <= 0f) return null
-        val scale = 2f
         val bmp = Bitmap.createBitmap((canvasW * scale).toInt(), (canvasH * scale).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         canvas.scale(scale, scale)
@@ -165,14 +182,7 @@ class MemoirPersistence(private val context: Context) {
             }
             canvas.restore()
         }
-
-        val filename = "${pageId}_thumb.jpg"
-        return runCatching {
-            File(thumbsDir(journeyId), filename).outputStream().use {
-                bmp.compress(Bitmap.CompressFormat.JPEG, 82, it)
-            }
-            filename
-        }.onFailure { Log.e(TAG, "thumbnail failed", it) }.getOrNull()
+        return bmp
     }
 
     private fun drawCover(canvas: Canvas, bmp: Bitmap, w: Float, h: Float) {
@@ -187,6 +197,13 @@ class MemoirPersistence(private val context: Context) {
 
     fun loadThumbnail(filename: String, journeyId: String): Bitmap? =
         decode(File(thumbsDir(journeyId), filename))
+
+    /** Miniatura a 1/4 para la tira «PÁGINAS» del editor (no la foto entera). */
+    fun loadThumbnailSmall(filename: String, journeyId: String): Bitmap? {
+        val f = File(thumbsDir(journeyId), filename)
+        if (!f.exists()) return null
+        return BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = 4 })
+    }
 
     fun thumbnailFile(filename: String, journeyId: String): File =
         File(thumbsDir(journeyId), filename)

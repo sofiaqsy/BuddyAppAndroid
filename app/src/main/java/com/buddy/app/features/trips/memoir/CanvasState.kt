@@ -43,6 +43,12 @@ class CanvasState {
     var backgroundBitmap by mutableStateOf<Bitmap?>(null)
     var snapGuides by mutableStateOf<Set<SnapGuide>>(emptySet())
 
+    /** Deshacer (iOS checkpoint/undo, 1 Dic 2026): hasta 20 estados. */
+    var canUndo by mutableStateOf(false)
+        private set
+    private class UndoState(val items: List<CollageItem>, val bg: Bitmap?)
+    private val undoStack = ArrayDeque<UndoState>()
+
     /** dp — lo fija el editor con el tamaño real de la página. */
     var canvasW = 0f
     var canvasH = 0f
@@ -66,6 +72,7 @@ class CanvasState {
             errorMessage = "Máximo $MAX_ITEMS elementos por página. Elimina alguno o crea una página nueva."
             return
         }
+        checkpoint()
         val resized = BitmapEffects.limitedToMaxDimension(image, MAX_IMAGE_PX)
         val pos = randomCenter()
         val item = CollageItem(
@@ -82,11 +89,26 @@ class CanvasState {
         }
     }
 
+    /** Sticker de texto de Buddy (iOS addStickerImage): arriba al centro de la página. */
+    fun addStickerImage(image: Bitmap) {
+        if (items.size >= MAX_ITEMS) {
+            errorMessage = "Máximo $MAX_ITEMS elementos por página. Elimina alguno o crea una página nueva."
+            return
+        }
+        checkpoint()
+        val x = if (canvasW > 0f) canvasW / 2 else 120f
+        val y = if (canvasH > 0f) canvasH * 0.18f else 80f
+        val item = CollageItem(bitmap = image, originalBitmap = image, isSticker = true, x = x, y = y, zIndex = nextZ())
+        items.add(item)
+        selectedItemId = item.id
+    }
+
     // ── Sticker (subject lift) ───────────────────────────────────────────────
 
     suspend fun makeSticker(id: String) {
         val i = index(id) ?: return
         if (items[i].isSticker) return
+        checkpoint()
         isProcessing = true
         try {
             val cutout = BitmapEffects.liftSubject(items[i].originalBitmap)
@@ -103,6 +125,7 @@ class CanvasState {
     fun revertToPhoto(id: String) {
         val i = index(id) ?: return
         if (!items[i].isSticker) return
+        checkpoint()
         items[i] = items[i].copy(
             bitmap = items[i].originalBitmap, isSticker = false,
             cachedBorderedBitmap = null, borderWidth = 0f,
@@ -185,6 +208,7 @@ class CanvasState {
     fun setCroppedImage(id: String, image: Bitmap) {
         val i = index(id) ?: return
         if (items[i].isSticker) return
+        checkpoint()
         items[i] = items[i].copy(bitmap = image)
     }
 
@@ -269,8 +293,18 @@ class CanvasState {
     }
 
     fun deleteItem(id: String) {
+        if (index(id) == null) return
+        checkpoint()
         items.removeAll { it.id == id }
         if (selectedItemId == id) selectedItemId = null
+    }
+
+    /** «Quitar página» cuando es la única: se vacía (un solo paso de deshacer). */
+    fun removeAllItems() {
+        if (items.isEmpty()) return
+        checkpoint()
+        items.clear()
+        selectedItemId = null
     }
 
     fun duplicateItem(id: String) {
@@ -279,6 +313,7 @@ class CanvasState {
             return
         }
         val i = index(id) ?: return
+        checkpoint()
         val o = items[i]
         val copy = o.copy(
             id = java.util.UUID.randomUUID().toString(),
@@ -286,6 +321,24 @@ class CanvasState {
         )
         items.add(copy)
         selectedItemId = copy.id
+    }
+
+    // ── Deshacer ─────────────────────────────────────────────────────────────
+
+    /** Guarda el estado antes de un cambio (agregar, quitar, fondo, recorte…).
+     *  Mover, girar y cambiar tamaño con los dedos no entra: son ajustes finos (iOS). */
+    fun checkpoint() {
+        undoStack.addLast(UndoState(items.toList(), backgroundBitmap))
+        if (undoStack.size > 20) undoStack.removeFirst()
+        canUndo = true
+    }
+
+    fun undo() {
+        val st = undoStack.removeLastOrNull() ?: return
+        items.clear(); items.addAll(st.items)
+        backgroundBitmap = st.bg
+        selectedItemId = null
+        canUndo = undoStack.isNotEmpty()
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

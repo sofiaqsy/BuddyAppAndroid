@@ -33,6 +33,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Cancel
@@ -93,7 +111,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private enum class ActivePanel { NONE, EDGE, BORDER, LAYOUT }
+private enum class ActivePanel { NONE, EDGE, BORDER, LAYOUT, STICKERS }
 
 // Colores exactos de iOS (DesignSystem.swift + AccentColor asset):
 // Color.sand = Color.teal = brand #6E3B2D; Color.accent = sage #6F9885;
@@ -153,11 +171,20 @@ fun TripCanvasEditor(
     val conf = LocalConfiguration.current
     val pageW = MemoirPage.width(conf.screenWidthDp.toFloat())
     val pageH = MemoirPage.HEIGHT_DP
-    val visualScale = minOf(conf.screenWidthDp / pageW, conf.screenHeightDp / pageH)
     canvas.canvasW = pageW
     canvas.canvasH = pageH
+    // Como iOS: barra arriba (52 + 44) y la foto 16 más abajo; abajo la tira, las
+    // herramientas y «Siguiente». La página se achica solo si no cabe entre ambas.
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val canvasTop = topInset + 8.dp + 44.dp + 16.dp
 
     var activePanel by remember { mutableStateOf(ActivePanel.NONE) }
+    // Fotos nuevas: una por página (iOS addMode .newPages) o a esta página («Foto»).
+    var addToNewPages by remember { mutableStateOf(true) }
+    var showTextTool by remember { mutableStateOf(false) }
+    var textDraft by remember { mutableStateOf("") }
+    var confirmDeletePage by remember { mutableStateOf(false) }
     var showPublishConfirm by remember { mutableStateOf(false) }
     var showNothingToPublish by remember { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
@@ -200,13 +227,22 @@ fun TripCanvasEditor(
                     }.getOrNull()
                 }
             }
-            bitmaps.forEach { canvas.addPhoto(it) }
+            val newPages = addToNewPages
+            addToNewPages = true
+            bitmaps.forEachIndexed { i, bmp ->
+                // Una foto por página: la primera va a la página actual si está vacía;
+                // cada otra, a una página nueva (iOS .newPages).
+                if (newPages && !(i == 0 && book.editingCanvas.items.isEmpty())) book.addPage()
+                val target = book.editingCanvas
+                target.canvasW = pageW; target.canvasH = pageH
+                target.addPhoto(bmp)
+            }
         }
     }
     androidx.compose.runtime.LaunchedEffect(autoOpenCamera) {
         if (autoOpenCamera && canvas.items.isEmpty()) {
             kotlinx.coroutines.delay(450)
-            if (canvas.items.isEmpty()) photoPicker()
+            if (canvas.items.isEmpty()) { addToNewPages = true; photoPicker() }
         }
     }
     // Cámara a resolución completa — espejo de UIImagePickerController(.camera)
@@ -249,18 +285,23 @@ fun TripCanvasEditor(
         cameraLauncher.launch(uri)
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF141414))) {
+        // Tira 56 + herramientas ~58 + «Siguiente» 52 + espacios: lo que queda arriba es de la página.
+        val bottomStack = 56.dp + 58.dp + 52.dp + 12.dp * 3 + 12.dp + bottomInset
+        val visualScale = minOf(maxWidth.value / pageW, (maxHeight - canvasTop - bottomStack).value / pageH)
+            .coerceAtLeast(0.5f)
 
-        // ── Lienzo (lógico 390×480, escalado visualmente para llenar) ───────
+        // ── Lienzo (lógico 390×480, escalado visualmente) bajo la barra superior ──
         Box(
             Modifier
-                .align(Alignment.Center)
+                .align(Alignment.TopCenter)
+                .padding(top = canvasTop)
                 .width(pageW.dp)
                 .height(pageH.dp)
                 .graphicsLayer {
                     scaleX = visualScale
                     scaleY = visualScale
-                    transformOrigin = TransformOrigin.Center
+                    transformOrigin = TransformOrigin(0.5f, 0f)
                 }
                 .clip(RoundedCornerShape(0.dp))
                 .background(Color(MemoirPersistence.rgbaToArgb(canvas.backgroundRGBA))),
@@ -335,7 +376,7 @@ fun TripCanvasEditor(
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .clickable { photoPicker() },
+                        .clickable { addToNewPages = true; photoPicker() },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -349,36 +390,37 @@ fun TripCanvasEditor(
             }
         }
 
-        // ── Top bar — padding top 56 como iOS (ignoresSafeArea) ─────────────
+        // ── Barra superior: volver · «Página 1 de 2» · Deshacer (iOS) ────────
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
-                    .clickable {
-                        activePanel = ActivePanel.NONE
-                        book.exitEdit(pageW, pageH)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "Volver", tint = Color.White)
+            DarkCircleButton("Volver a elegir fotos", onClick = {
+                activePanel = ActivePanel.NONE
+                book.exitEdit(pageW, pageH)
+            }) {
+                com.buddy.app.core.designsystem.components.BuddyIcon(
+                    com.buddy.app.core.designsystem.BuddyIconName.Atras, size = 20.dp, color = Color.White, duotone = false,
+                )
             }
-            Spacer(Modifier.weight(1f))
             Text(
-                "${book.currentPageIndex + 1} / ${book.pages.size}",
-                color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                "Página ${book.currentPageIndex + 1} de ${max(1, book.pages.size)}",
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).testTag("editorPageTitle"),
             )
+            DarkCircleButton("Deshacer", enabled = canvas.canUndo, onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                canvas.undo()
+            }) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Undo, contentDescription = null,
+                    tint = Color.White.copy(alpha = if (canvas.canUndo) 1f else 0.35f), modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
         // ── Columna de herramientas (item seleccionado) ──────────────────────
@@ -445,13 +487,14 @@ fun TripCanvasEditor(
             }
         }
 
-        // ── Panel + píldora inferior ─────────────────────────────────────────
+        // ── Paneles · tira «PÁGINAS» · herramientas · «Siguiente» (iOS) ──────
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 36.dp),
+                .fillMaxWidth()
+                .padding(bottom = bottomInset + 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Panel activo: entra/sale por abajo con fade — spring(0.35, 0.78) en iOS.
             // lastPanel conserva el contenido durante la animación de salida.
@@ -473,54 +516,75 @@ fun TripCanvasEditor(
                         haptic.performHapticFeedbackType()
                         activePanel = ActivePanel.NONE
                     }
+                    ActivePanel.STICKERS -> StickerPanel { bmp ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        canvas.addStickerImage(bmp)
+                        activePanel = ActivePanel.NONE
+                    }
                     ActivePanel.NONE -> {}
                 }
             }
 
-            // Píldora principal: ← | Cámara | Galería | Guardar/Publicar | →
+            PageStrip(
+                book = book, pageW = pageW, pageH = pageH,
+                onSelect = { i -> activePanel = ActivePanel.NONE; book.goToPage(i) },
+                onAskRemove = { i -> activePanel = ActivePanel.NONE; book.goToPage(i); confirmDeletePage = true },
+                onAddPage = { activePanel = ActivePanel.NONE; addToNewPages = true; photoPicker() },
+            )
+
+            // Agregar a esta página. Lo que se hace con UNA capa vive en la columna derecha.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                fun tap(action: () -> Unit) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); action() }
+                ToolTab(Icons.Filled.AddPhotoAlternate, "Foto", on = false) {
+                    tap { activePanel = ActivePanel.NONE; addToNewPages = false; photoPicker() }
+                }
+                ToolTab(Icons.Outlined.EmojiEmotions, "Stickers", on = activePanel == ActivePanel.STICKERS) {
+                    tap { activePanel = if (activePanel == ActivePanel.STICKERS) ActivePanel.NONE else ActivePanel.STICKERS }
+                }
+                ToolTab(Icons.Filled.TextFields, "Texto", on = false) {
+                    tap { activePanel = ActivePanel.NONE; showTextTool = true }
+                }
+                ToolTab(Icons.Filled.GridView, "Collage", on = activePanel == ActivePanel.LAYOUT) {
+                    tap {
+                        if (canvas.items.isNotEmpty()) {
+                            activePanel = if (activePanel == ActivePanel.LAYOUT) ActivePanel.NONE else ActivePanel.LAYOUT
+                        }
+                    }
+                }
+            }
+
+            // «Siguiente» → paso 3 (borrador). En los otros modos guarda o publica, como antes.
+            val isTrip = onPublishTrip != null
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)),
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .clickable {
+                        activePanel = ActivePanel.NONE
+                        if (isTrip) {
+                            val hasContent = canvas.items.isNotEmpty() || book.pages.any { it.itemSnapshots.isNotEmpty() }
+                            if (!hasContent) showNothingToPublish = true
+                            else if (signInBeforePublish) showSignIn = true
+                            else if (onChoosePlace != null) onChoosePlace()
+                            else showPublishConfirm = true
+                        } else book.exitEdit(pageW, pageH)
+                    }
+                    .testTag("editorNext"),
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PillNav(Icons.Filled.ChevronLeft, enabled = book.currentPageIndex > 0) {
-                    activePanel = ActivePanel.NONE; book.navigateToPrevious()
-                }
-                PillDivider()
-                // Un solo botón (Keyla, 28 Nov 2026, como iOS): la cámara con la galería
-                // en la misma pantalla; se juntan fotos tomadas y de la galería.
-                PillAction(Icons.Filled.AddPhotoAlternate, "Agregar fotos", width = if (onPublishTrip == null) 136.dp else 96.dp) {
-                    activePanel = ActivePanel.NONE
-                    photoPicker()
-                }
-                PillDivider()
-                if (onPublishTrip != null) {
-                    PillAction(Icons.Filled.CheckCircle, "Guardar") {
-                        activePanel = ActivePanel.NONE; book.exitEdit(pageW, pageH)
-                    }
-                    PillDivider()
-                    PillAction(Icons.Filled.ArrowCircleUp, "Publicar", tint = BuddyColor.Brand) {
-                        activePanel = ActivePanel.NONE
-                        val hasContent = canvas.items.isNotEmpty() || book.pages.any { it.itemSnapshots.isNotEmpty() }
-                        if (!hasContent) showNothingToPublish = true
-                        else if (signInBeforePublish) showSignIn = true
-                        // Borrador: la pantalla del lugar con "Publicar trip" ya confirma (Keyla, 28 Nov 2026).
-                        else if (onChoosePlace != null) onChoosePlace()
-                        else showPublishConfirm = true
-                    }
-                } else PillAction(
-                    if (publicaAlGuardar) Icons.Filled.ArrowCircleUp else Icons.Filled.CheckCircle,
-                    if (publicaAlGuardar) "Publicar" else "Guardar",
-                    tint = BuddyColor.Brand,
-                ) {
-                    activePanel = ActivePanel.NONE; book.exitEdit(pageW, pageH)
-                }
-                PillDivider()
-                PillNav(Icons.Filled.ChevronRight, enabled = book.currentPageIndex < book.pages.size - 1) {
-                    activePanel = ActivePanel.NONE; book.navigateToNext()
-                }
+                Text(
+                    if (isTrip) "Siguiente" else if (publicaAlGuardar) "Publicar" else "Guardar",
+                    color = BuddyColor.Verde900, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (isTrip) Icons.AutoMirrored.Filled.ArrowForward else Icons.Filled.Check,
+                    contentDescription = null, tint = BuddyColor.Verde900, modifier = Modifier.size(18.dp),
+                )
             }
         }
 
@@ -528,7 +592,7 @@ fun TripCanvasEditor(
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showPublishConfirm = false },
                 containerColor = Color.White,
-                title = { Text("¿Publicar este trip?") },
+                title = { Text("¿Publicar ahora?") },
                 text = { Text("Tus fotos se verán en tu perfil y en Comunidad.") },
                 confirmButton = { androidx.compose.material3.TextButton(onClick = {
                     showPublishConfirm = false
@@ -552,7 +616,7 @@ fun TripCanvasEditor(
                 onDismissRequest = { showNothingToPublish = false },
                 containerColor = Color.White,
                 title = { Text("Agrega al menos una foto") },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false; photoPicker() }) { Text("Agregar fotos", color = BuddyColor.Brand) } },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false; addToNewPages = true; photoPicker() }) { Text("Agregar fotos", color = BuddyColor.Brand) } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { showNothingToPublish = false }) { Text("Cerrar") } },
             )
         }
@@ -563,11 +627,54 @@ fun TripCanvasEditor(
         canvas.errorMessage?.let { msg ->
             AlertDialog(
                 onDismissRequest = { canvas.errorMessage = null },
-                title = { Text("Error") },
+                containerColor = Color.White,
+                title = { Text("Aviso") },
                 text = { Text(msg) },
                 confirmButton = {
-                    TextButton(onClick = { canvas.errorMessage = null }) { Text("OK") }
+                    TextButton(onClick = { canvas.errorMessage = null }) { Text("Entendido", color = BuddyColor.Brand) }
                 },
+            )
+        }
+        if (confirmDeletePage) {
+            AlertDialog(
+                onDismissRequest = { confirmDeletePage = false },
+                containerColor = Color.White,
+                title = { Text("¿Quitar esta página?") },
+                text = { Text("Se quita de esta publicación. Tus fotos de la galería no cambian.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeletePage = false
+                        activePanel = ActivePanel.NONE
+                        if (book.pages.size > 1) book.removePageInEditor(book.currentPageIndex)
+                        else book.editingCanvas.removeAllItems()
+                    }) { Text("Quitar página", color = BuddyColor.ErrorRed) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDeletePage = false }) { Text("Cancelar") } },
+            )
+        }
+        if (showTextTool) {
+            AlertDialog(
+                onDismissRequest = { showTextTool = false; textDraft = "" },
+                containerColor = Color.White,
+                title = { Text("Texto") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Se agrega como sticker sobre la página.")
+                        androidx.compose.material3.OutlinedTextField(
+                            textDraft, { textDraft = it }, singleLine = true,
+                            placeholder = { Text("Escribe aquí") },
+                            modifier = Modifier.fillMaxWidth().testTag("textoSticker"),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val t = textDraft.trim()
+                        if (t.isNotEmpty()) book.editingCanvas.addStickerImage(TextSticker.render(t.uppercase()))
+                        textDraft = ""; showTextTool = false
+                    }) { Text("Agregar", color = BuddyColor.Brand) }
+                },
+                dismissButton = { TextButton(onClick = { showTextTool = false; textDraft = "" }) { Text("Cancelar") } },
             )
         }
     }
@@ -943,6 +1050,188 @@ private fun ToolDivider() {
     )
 }
 
+/** Botón redondo oscuro de la barra superior del editor (iOS: blanco 12 %, 44). */
+@Composable
+private fun DarkCircleButton(label: String, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(44.dp).background(Color.White.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) { icon() }
+    }
+}
+
+/** Pestaña de la barra de herramientas (iOS toolTab): icono 20 y texto 11. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.ToolTab(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (on) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { selected = on }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Stickers de texto de Buddy (iOS stickerPanel): toca uno y queda en la página. */
+@Composable
+private fun StickerPanel(onPick: (android.graphics.Bitmap) -> Unit) {
+    val stickers = remember { (TextSticker.texts + TextSticker.today()).map { it to TextSticker.render(it) } }
+    Row(
+        Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.72f))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        stickers.forEach { (text, bmp) ->
+            val img = remember(bmp) { bmp.asImageBitmap() }
+            // Al 80 %, como el scaleEffect(0.8) de iOS (la imagen está a 3 px por punto).
+            Image(
+                img, contentDescription = "Sticker $text",
+                modifier = Modifier
+                    .height((bmp.height / 3f * 0.8f).dp)
+                    .width((bmp.width / 3f * 0.8f).dp)
+                    .clickable { onPick(bmp) },
+            )
+        }
+    }
+}
+
+/**
+ * Tira «PÁGINAS» (iOS thumbStrip): una miniatura por página, la actual con borde blanco.
+ * Mantener presionada una página la deja quitar; «+ Página» agrega fotos en páginas nuevas.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PageStrip(
+    book: TripBookState,
+    pageW: Float, pageH: Float,
+    onSelect: (Int) -> Unit,
+    onAskRemove: (Int) -> Unit,
+    onAddPage: () -> Unit,
+) {
+    var thumbs by remember { mutableStateOf<List<androidx.compose.ui.graphics.ImageBitmap?>>(emptyList()) }
+    // Se redibuja poco después de cada cambio (no en cada cuadro mientras mueves una foto).
+    androidx.compose.runtime.LaunchedEffect(book) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(book.editingCanvas.items.toList(), book.editingCanvas.backgroundBitmap, book.pages.toList() to book.currentPageIndex)
+        }.collectLatest {
+            kotlinx.coroutines.delay(200)
+            val sources = book.stripSources()
+            thumbs = withContext(Dispatchers.Default) {
+                sources.map { book.stripThumb(it, pageW, pageH)?.asImageBitmap() }
+            }
+        }
+    }
+    val canRemove = book.pages.size > 1 || book.editingCanvas.items.isNotEmpty()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "PÁGINAS", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+            color = Color(0xFFA8B0AB),
+        )
+        book.pages.forEachIndexed { i, page ->
+            androidx.compose.runtime.key(page.id) {
+                val on = i == book.currentPageIndex
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    Box(
+                        Modifier
+                            .size(width = 42.dp, height = 56.dp)
+                            .graphicsLayer { alpha = if (on) 1f else 0.7f }
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .combinedClickable(
+                                onClickLabel = "Abrir página",
+                                onLongClickLabel = if (canRemove) "Quitar página" else null,
+                                onLongClick = if (canRemove) ({ menu = true }) else null,
+                                onClick = { onSelect(i) },
+                            )
+                            .semantics { contentDescription = "Página ${i + 1}" + if (on) ", seleccionada" else "" }
+                            .testTag("editorPageThumb"),
+                    ) {
+                        thumbs.getOrNull(i)?.let {
+                            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        if (on) Box(Modifier.fillMaxSize().border(2.dp, Color.White, RoundedCornerShape(9.dp)))
+                        Box(
+                            Modifier
+                                .padding(3.dp)
+                                .size(16.dp)
+                                .background(if (on) Color.White else Color.Black.copy(alpha = 0.6f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${i + 1}", fontSize = 10.sp, fontWeight = FontWeight.Black,
+                                color = if (on) BuddyColor.Verde900 else Color.White,
+                                lineHeight = 10.sp,
+                            )
+                        }
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = menu, onDismissRequest = { menu = false },
+                        containerColor = Color.White,
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Quitar página", color = BuddyColor.ErrorRed) },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null, tint = BuddyColor.ErrorRed) },
+                            onClick = { menu = false; onAskRemove(i) },
+                        )
+                    }
+                }
+            }
+        }
+        // «+ Página»: borde punteado, abre la cámara para fotos en páginas nuevas.
+        Row(
+            Modifier
+                .height(56.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .clickable(onClick = onAddPage)
+                .drawBehind {
+                    drawRoundRect(
+                        Color.White.copy(alpha = 0.45f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()),
+                        style = Stroke(
+                            1.5.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                        ),
+                    )
+                }
+                .semantics(mergeDescendants = true) { contentDescription = "Agregar una página" }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // El set de Buddy no tiene «+» (Mas son tres puntos): Material, como el plus de iOS.
+            Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Text("Página", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 @Composable
 private fun PillNav(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     Box(
@@ -985,10 +1274,13 @@ private fun ProcessingOverlay(
     boxPadding: androidx.compose.ui.unit.Dp = 28.dp,
     corner: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
+    // Bloquea los toques mientras carga: una foto agregada a medio cargar se perdía
+    // cuando la página terminaba de cargar y reemplazaba al lienzo.
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = scrim)),
+            .background(Color.Black.copy(alpha = scrim))
+            .pointerInput(Unit) {},
         contentAlignment = Alignment.Center,
     ) {
         Column(

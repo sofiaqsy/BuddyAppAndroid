@@ -104,6 +104,51 @@ class TripBookState(
         if (currentPageIndex > 0) switchPage(currentPageIndex - 1)
     }
 
+    /** Tocar una miniatura de la tira «PÁGINAS» (iOS goToPage). */
+    fun goToPage(index: Int) {
+        if (index !in pages.indices || index == currentPageIndex) return
+        switchPage(index)
+    }
+
+    /**
+     * «Quitar página» desde la tira, sin salir del editor (iOS: deletePage + enterEdit).
+     * Con una sola página no se quita la página: el editor vacía sus fotos.
+     */
+    fun removePageInEditor(index: Int) {
+        if (pages.size <= 1 || index !in pages.indices) return
+        val removed = pages[index].id
+        vmCache.remove(removed)
+        pages.removeAt(index)
+        if (pageAddedThisSession == removed) pageAddedThisSession = null
+        currentPageIndex = index.coerceAtMost(pages.size - 1)
+        val id = pages[currentPageIndex].id
+        val cached = vmCache[id]
+        if (cached != null) editingCanvas = cached else loadPage(currentPageIndex)
+        saveAsync()
+    }
+
+    /**
+     * Qué dibujar en cada miniatura de la tira: la página abierta y las ya visitadas se
+     * dibujan de lo que hay en memoria; las otras usan su miniatura guardada.
+     * Se llama en el hilo principal; el dibujo se hace después, fuera de él.
+     */
+    fun stripSources(): List<StripSource> = pages.mapIndexed { i, page ->
+        val live = if (i == currentPageIndex && isEditing) editingCanvas else vmCache[page.id]
+        if (live != null) StripSource.Live(live.sortedItems, live.backgroundBitmap, live.backgroundRGBA)
+        else StripSource.Saved(page.thumbnailFileName, page.editVersion)
+    }
+
+    private val stripCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
+    /** Dibuja una miniatura de la tira (fuera del hilo principal). */
+    fun stripThumb(src: StripSource, w: Float, h: Float): android.graphics.Bitmap? = when (src) {
+        is StripSource.Live -> persistence.renderPage(src.items, src.bg, src.rgba, w, h, 0.35f)
+        is StripSource.Saved -> src.file?.let { f ->
+            val key = "$f:${src.version}"
+            stripCache[key] ?: persistence.loadThumbnailSmall(f, journeyId)?.also { stripCache[key] = it }
+        }
+    }
+
     private fun switchPage(index: Int) {
         vmCache[pages[currentPageIndex].id] = editingCanvas
         currentPageIndex = index
@@ -199,4 +244,10 @@ class TripBookState(
             MemoirEvents.saveTick++
         }
     }
+}
+
+/** Fuente de una miniatura de la tira «PÁGINAS» del editor. */
+sealed interface StripSource {
+    class Live(val items: List<CollageItem>, val bg: android.graphics.Bitmap?, val rgba: List<Double>) : StripSource
+    data class Saved(val file: String?, val version: Int) : StripSource
 }
