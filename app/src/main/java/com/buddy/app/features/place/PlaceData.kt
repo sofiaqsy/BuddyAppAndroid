@@ -99,8 +99,15 @@ data class VisitInfo(
     /** Horario de 7 días; `alwaysOpen` = abierto todo el día. */
     val hours: List<DayHours>? = null,
     @SerialName("always_open") val alwaysOpen: Boolean? = null,
+    /** Punto de partida de «Cómo llegar» (migración 057, iOS 4 Dic 2026). */
+    @SerialName("start_point") val startPoint: String? = null,
 ) {
     val hasFacts: Boolean get() = entryFee != null || walkMinutes != null || difficulty != null || bestTime != null
+
+    /** La señal solo se muestra en un Lugar turístico (iOS withoutSignal). */
+    val withoutSignal: VisitInfo get() = copy(hasSignal = null)
+
+    companion object { val Empty = VisitInfo() }
 
     /** Entrada gratis: el texto dice «Gratis» o «Libre» (iOS VisitInfo.isFree). */
     val isFree: Boolean get() {
@@ -131,7 +138,32 @@ object TouristBusinesses {
     fun kind(spotId: String): String? = kinds[spotId.lowercase()]
 }
 
-@Serializable data class VisitStep(val title: String, val detail: String? = null)
+@Serializable
+data class VisitStep(
+    val title: String,
+    val detail: String? = null,
+    /** Ubicación → Cómo llegar (iOS, Keyla 3 Dic 2026): a_pie | mototaxi | auto | bus,
+     *  minutos y costo aproximado. */
+    val mode: String? = null,
+    val minutes: Int? = null,
+    val cost: Double? = null,
+) {
+    /** Línea gris bajo el paso: «Mototaxi · 10 min · S/ 5 aprox.»; los pasos viejos muestran su detalle. */
+    val summary: String? get() {
+        val parts = buildList {
+            mode?.let { add(modeLabel(it)) }
+            minutes?.let { add("$it min") }
+            cost?.let { c -> add("S/ ${if (c == Math.rint(c)) c.toLong().toString() else String.format(java.util.Locale.US, "%.2f", c)} aprox.") }
+        }
+        return if (parts.isEmpty()) detail else parts.joinToString(" · ")
+    }
+
+    companion object {
+        val Modes = listOf("a_pie" to "A pie", "mototaxi" to "Mototaxi", "auto" to "Auto", "bus" to "Bus")
+        fun modeLabel(m: String): String =
+            Modes.firstOrNull { it.first == m }?.second ?: m.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+    }
+}
 
 @Serializable data class SpotSaveAnswer(@SerialName("saved_by_me") val savedByMe: Boolean = false)
 
@@ -312,6 +344,14 @@ object PlaceNav {
     data class OwnerEditorRoute(val farmId: String, val spotId: String, val businessName: String,
                                 val onSaved: () -> Unit = {})
 
+    /** Ubicación → Cómo llegar (iOS 5f2a600): [lat]/[lng] del punto, para el mapa pequeño de «Así lo verán». */
+    data class HowToGetRoute(val farmId: String, val spotId: String, val businessName: String,
+                             val lat: Double? = null, val lng: Double? = null, val onSaved: () -> Unit = {})
+
+    /** Un paso de «Cómo llegar»: [number] 1…5, [step] null = paso nuevo; [onSave] lo devuelve al editor. */
+    data class HowToGetStepRoute(val businessName: String, val number: Int, val step: VisitStep?,
+                                 val onSave: (VisitStep) -> Unit)
+
     /** Una sección del panel «Mi negocio» a pantalla completa (iOS BusinessProfileEditor.section, 2 Dic 2026). */
     data class BusinessSectionRoute(val farmId: String, val businessName: String,
                                     val section: com.buddy.app.features.business.BusinessSection)
@@ -349,6 +389,9 @@ object PlaceNav {
         /** Mi negocio → Entrada / Lugar turístico: a pantalla completa, sin la barra de pestañas. */
         data class BusinessEntry(val route: OwnerEditorRoute) : Screen
         data class BusinessTourist(val route: OwnerEditorRoute) : Screen
+        /** Ubicación → Cómo llegar y su pantalla de un paso (iOS 5f2a600). */
+        data class BusinessHowToGet(val route: HowToGetRoute) : Screen
+        data class BusinessHowToGetStep(val route: HowToGetStepRoute) : Screen
         /** Mi negocio → Ubicación, Fotos, Descripción y categoría, Horario, Para el visitante,
          *  Etiquetas o WhatsApp privado. */
         data class BusinessSection(val route: BusinessSectionRoute) : Screen

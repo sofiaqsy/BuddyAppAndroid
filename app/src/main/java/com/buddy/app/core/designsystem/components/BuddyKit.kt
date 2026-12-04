@@ -40,8 +40,15 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -56,6 +63,19 @@ import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyIconName
 import com.buddy.app.core.designsystem.BuddyType
 import com.buddy.app.core.designsystem.CategoryIcons
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.buddy.app.core.designsystem.Spacing
+import androidx.compose.animation.core.animateFloat
 
 // Piezas compartidas del rediseño (iOS BuddyIcon.swift, BuddyComponents.swift y
 // BuddyKit.swift; Keyla, 1 Dic 2026). Una sola versión de cada pieza: todas las
@@ -145,29 +165,54 @@ fun LocationPin(modifier: Modifier = Modifier, height: Dp = 14.dp, color: Color 
 /**
  * El botón de volver de toda la app: círculo blanco con la flecha de Buddy (iOS
  * CircleBackButton, «el mismo botón en toda la app»). Círculo de 44 dp dentro de un
- * área táctil de 48 dp; se achica un poco al tocarlo.
+ * área táctil de 48 dp que [BackHitArea] agranda; se achica un poco al tocarlo y vibra
+ * suave (iOS Haptic.light, Keyla 4 Dic 2026).
  */
 @Composable
 fun CircleBackButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Atrás") {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "backScale")
-    Box(
-        modifier
-            .size(48.dp)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .semantics { role = Role.Button; contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
+    val haptic = LocalHapticFeedback.current
+    BackHitArea {
         Box(
-            Modifier.size(44.dp).scale(scale)
-                .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.10f))
-                .background(Color.White.copy(alpha = 0.94f), CircleShape),
+            modifier
+                .size(48.dp)
+                .clickable(interactionSource = interaction, indication = null) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+                }
+                .semantics { role = Role.Button; contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            BuddyIcon(BuddyIconName.Atras, size = 20.dp, color = BuddyColor.Verde900)
+            Box(
+                Modifier.size(44.dp).scale(scale)
+                    .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.10f))
+                    .background(Color.White.copy(alpha = 0.94f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                BuddyIcon(BuddyIconName.Atras, size = 20.dp, color = BuddyColor.Verde900)
+            }
         }
     }
+}
+
+/** Lado de la zona de toque de volver: 48 dp + 20 dp a cada lado. */
+val BackHitSize = 88.dp
+
+/**
+ * Zona de toque más grande para un botón volver, sin mover el diseño (iOS backHitArea, Keyla
+ * 4 Dic 2026: «volver costaba acertar»). Un botón más chico que [BackHitSize] recibe también los
+ * toques cercanos; un toque justo sobre otro botón vecino sigue siendo de ese botón.
+ */
+@Composable
+fun BackHitArea(content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val bigger = remember(base) {
+        object : ViewConfiguration by base {
+            override val minimumTouchTargetSize: DpSize get() = DpSize(BackHitSize, BackHitSize)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides bigger, content = content)
 }
 
 // ── Pin del mapa ────────────────────────────────────────────────────
@@ -305,5 +350,146 @@ fun CategoryTag(category: String, modifier: Modifier = Modifier, size: Dp = 16.d
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         CategoryGlyph(category, size = size, color = BuddyColor.InkMuted)
         Text(category, style = BuddyType.Caption1, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ── Esqueletos de carga (iOS SkeletonBox + shimmer, 5f2a600, Keyla 3 Dic 2026) ─────────────
+
+/** Bloque gris de un esqueleto, con un brillo que lo cruza cada 1,4 s (iOS ShimmerEffect). */
+@Composable
+fun SkeletonBox(modifier: Modifier = Modifier, cornerRadius: androidx.compose.ui.unit.Dp = 0.dp) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val phase by t.animateFloat(
+        initialValue = -1f, targetValue = 1f, label = "phase",
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing)),
+    )
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(modifier.clip(shape).background(BuddyColor.GroupedBg, shape).drawWithContent {
+        val band = size.width * 2.5f
+        val x = phase * (size.width + band) - band / 2
+        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to Color.Transparent, 0.35f to Color.White.copy(alpha = 0.18f), 0.5f to Color.White.copy(alpha = 0.32f),
+            0.65f to Color.White.copy(alpha = 0.18f), 1f to Color.Transparent,
+            startX = x, endX = x + band,
+        ))
+    })
+}
+
+/**
+ * Esqueleto de Yo con la forma de «Tu perfil» real (iOS ProfileSkeleton, Keyla 4 Dic 2026):
+ * título y dos botones redondos, foto a la izquierda con nombre y chips, «Lo que más
+ * recomiendas», la fila «Lugares que recomiendas», Mis fotos / Guardados y la cuadrícula.
+ * Las filas anchas se cortan en el borde de la pantalla: nunca ensanchan la página.
+ */
+@Composable
+fun ProfileSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().clipToBounds().padding(horizontal = Spacing.edge).padding(top = Spacing.md)
+               .clearAndSetSemantics { contentDescription = "Cargando tu perfil"; testTag = "profileSkeleton" }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SkeletonBox(Modifier.size(170.dp, 34.dp), 8.dp)
+            Spacer(Modifier.weight(1f))
+            SkeletonBox(Modifier.size(44.dp), 22.dp)
+            SkeletonBox(Modifier.size(44.dp), 22.dp)
+        }
+        Row(Modifier.padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            SkeletonBox(Modifier.size(96.dp), 48.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkeletonBox(Modifier.size(150.dp, 22.dp), 6.dp)
+                SkeletonBox(Modifier.size(160.dp, 12.dp), 4.dp)
+                SkeletonBox(Modifier.size(90.dp, 12.dp), 4.dp)
+                Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBox(Modifier.size(110.dp, 28.dp), 14.dp)
+                    SkeletonBox(Modifier.size(76.dp, 28.dp), 14.dp)
+                }
+            }
+        }
+        SkeletonBox(Modifier.padding(top = 26.dp).size(160.dp, 12.dp), 4.dp)
+        Row(Modifier.padding(top = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(190, 90, 110).forEach { w -> SkeletonBox(Modifier.size(w.dp, 32.dp), 16.dp) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 30.dp), verticalAlignment = Alignment.Bottom) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkeletonBox(Modifier.size(130.dp, 10.dp), 4.dp)
+                SkeletonBox(Modifier.size(220.dp, 22.dp), 6.dp)
+            }
+            Spacer(Modifier.weight(1f))
+            SkeletonBox(Modifier.size(74.dp, 34.dp), 17.dp)
+        }
+        Row(Modifier.padding(top = 16.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(3) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBox(Modifier.size(168.dp), 20.dp)
+                    SkeletonBox(Modifier.size(120.dp, 14.dp), 4.dp)
+                    SkeletonBox(Modifier.size(80.dp, 11.dp), 4.dp)
+                }
+            }
+        }
+        SkeletonBox(Modifier.padding(top = 26.dp).fillMaxWidth().height(40.dp), 20.dp)
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { SkeletonBox(Modifier.weight(1f).aspectRatio(0.77f), 14.dp) }
+        }
+    }
+}
+
+/**
+ * Esqueleto de la bandeja de conversaciones con negocios (iOS BusinessInboxSkeleton, Keyla 4 Dic
+ * 2026): la misma forma que la lista real (buscador, Todas / Sin leer y filas en una tarjeta
+ * blanca de radio 22).
+ */
+@Composable
+fun BusinessInboxSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.edge).padding(top = 16.dp)
+               .clearAndSetSemantics { contentDescription = "Cargando conversaciones"; testTag = "businessInboxSkeleton" },
+           verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp).background(Color.White, CircleShape).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BuddyIcon(BuddyIconName.Buscar, size = 17.dp, color = BuddyColor.InkMuted.copy(alpha = 0.4f), duotone = false)
+            SkeletonBox(Modifier.size(190.dp, 12.dp), 4.dp)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkeletonBox(Modifier.size(66.dp, 34.dp), 17.dp)
+            SkeletonBox(Modifier.size(76.dp, 34.dp), 17.dp)
+        }
+        Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(22.dp))) {
+            repeat(3) { i ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SkeletonBox(Modifier.size(52.dp), 26.dp)
+                    Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            SkeletonBox(Modifier.size(listOf(110, 140, 90)[i].dp, 14.dp), 4.dp)
+                            Spacer(Modifier.weight(1f))
+                            SkeletonBox(Modifier.size(34.dp, 10.dp), 4.dp)
+                        }
+                        SkeletonBox(Modifier.size(listOf(200, 170, 220)[i].dp, 10.dp), 4.dp)
+                        SkeletonBox(Modifier.size(listOf(120, 150, 100)[i].dp, 12.dp), 4.dp)
+                    }
+                }
+                if (i < 2) Box(Modifier.fillMaxWidth().height(1.dp).background(BuddyColor.LineaSuave))
+            }
+        }
+    }
+}
+
+/** Esqueleto de la lista de conversaciones (iOS ChatListSkeleton). */
+@Composable
+fun ChatListSkeleton(modifier: Modifier = Modifier, showsSearch: Boolean = false) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.edge).padding(top = 8.dp)
+               .clearAndSetSemantics { contentDescription = "Cargando conversaciones"; testTag = "chatListSkeleton" }) {
+        if (showsSearch) SkeletonBox(Modifier.fillMaxWidth().height(48.dp).padding(bottom = 0.dp), 24.dp)
+        if (showsSearch) Spacer(Modifier.height(14.dp))
+        repeat(6) { i ->
+            Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SkeletonBox(Modifier.size(52.dp), 26.dp)
+                Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
+                        SkeletonBox(Modifier.size(listOf(140, 110, 160)[i % 3].dp, 14.dp), 4.dp)
+                        Spacer(Modifier.weight(1f))
+                        SkeletonBox(Modifier.size(36.dp, 10.dp), 4.dp)
+                    }
+                    SkeletonBox(Modifier.size(listOf(220, 180, 240)[i % 3].dp, 12.dp), 4.dp)
+                }
+            }
+        }
     }
 }

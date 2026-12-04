@@ -93,6 +93,9 @@ fun BuddyRoot() {
     var tripsScrollToTop by androidx.compose.runtime.remember { mutableStateOf(0) }
     // Tocar Inicio estando en Inicio: otro orden y productos de nuevo (iOS).
     var inicioReselect by androidx.compose.runtime.remember { mutableStateOf(0) }
+    // Conexiones y Yo: tocarlas otra vez recarga con su esqueleto (iOS, Keyla 4 Dic 2026).
+    var conexionesReselect by androidx.compose.runtime.remember { mutableStateOf(0) }
+    var yoReselect by androidx.compose.runtime.remember { mutableStateOf(0) }
     /** "Mis trips" (Yo): los trips propios viven aquí desde que la pestaña
      *  pasó a ser Comunidad (Keyla, 19-20 Nov 2026, igual que iOS). */
     var misTripsOpen by androidx.compose.runtime.remember { mutableStateOf(false) }
@@ -242,6 +245,8 @@ fun BuddyRoot() {
                 onReselect = { tab ->
                     if (tab == AppTab.Trips) tripsScrollToTop++
                     if (tab == AppTab.Inicio) inicioReselect++
+                    if (tab == AppTab.Conexiones) conexionesReselect++
+                    if (tab == AppTab.Yo) yoReselect++
                 },
             )
         },
@@ -306,7 +311,8 @@ fun BuddyRoot() {
             // Sin trips en Conexiones (Keyla, 23 Nov 2026): el botón lleva a Inicio.
             AppTab.Conexiones -> ConexionesScreen(modifier, onOpenTrips = { selectedTab = AppTab.Inicio },
                 businessFarmId = activeBusiness?.farmId, businessName = activeBusiness?.name,
-                onOpenTraveler = { id, name -> com.buddy.app.features.place.PlaceNav.openTraveler(id, name, null) })
+                onOpenTraveler = { id, name -> com.buddy.app.features.place.PlaceNav.openTraveler(id, name, null) },
+                reselectToken = conexionesReselect)
             AppTab.Yo -> if (activeBusiness != null) com.buddy.app.features.business.BusinessHomeScreen(
                 activeBusiness,
                 modifier,
@@ -319,6 +325,7 @@ fun BuddyRoot() {
                 onOpenPlace = abrirLugar,
             ) else YoScreen(
                 modifier,
+                reselectToken = yoReselect,
                 onOpenTripEditor = { workspaceJourney = it },
                 onRecommendPlace = recommendPlace,
                 onOpenBook = { journey, page, isStandaloneShare ->
@@ -514,6 +521,11 @@ fun BuddyRoot() {
                             com.buddy.app.features.business.BusinessEntryScreen(route = screen.route, onClose = { place.back() })
                         is com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist ->
                             com.buddy.app.features.business.BusinessTouristScreen(route = screen.route, onClose = { place.back() })
+                        // Ubicación → Cómo llegar y un paso (iOS 5f2a600).
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessHowToGet ->
+                            com.buddy.app.features.business.BusinessHowToGetScreen(route = screen.route, onClose = { place.back() })
+                        is com.buddy.app.features.place.PlaceNav.Screen.BusinessHowToGetStep ->
+                            com.buddy.app.features.business.HowToGetStepScreen(route = screen.route, onClose = { place.back() })
                         // Mi negocio → cada sección del panel (iOS 2 Dic 2026) y el horario de una ubicación.
                         is com.buddy.app.features.place.PlaceNav.Screen.BusinessSection ->
                             com.buddy.app.features.business.BusinessSectionScreen(route = screen.route, onClose = { place.back() },

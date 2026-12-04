@@ -1,5 +1,15 @@
 package com.buddy.app.features.community
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.CircularProgressIndicator
+import com.buddy.app.core.designsystem.components.UploadStatus
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Add
@@ -96,8 +106,14 @@ fun CommunityScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (state.stories.isEmpty()) viewModel.load() }
+    // Al terminar una subida o publicar, «Recientes» se recarga en silencio (iOS, 4 Dic 2026).
+    val contentVersion = UploadStatus.contentVersion
+    LaunchedEffect(contentVersion) { viewModel.onContentVersion(contentVersion) }
     val listState = rememberLazyListState()
-    LaunchedEffect(scrollToTopToken) { if (scrollToTopToken > 0) listState.animateScrollToItem(0) }
+    // Tocar Comunidad otra vez: arriba y recarga con el esqueleto, como Inicio (iOS, Keyla 4 Dic 2026).
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0) { viewModel.reloadShowingSkeleton(); listState.animateScrollToItem(0) }
+    }
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val session by rememberMySession()
@@ -162,10 +178,21 @@ fun CommunityScreen(
                 }
             }
             when {
-                state.isLoading && stories.isEmpty() -> item(key = "skeleton") { Spacer(Modifier.height(24.dp)); Skeleton() }
+                state.showSkeleton || (state.isLoading && stories.isEmpty()) -> item(key = "skeleton") { Skeleton() }
                 state.failed -> item(key = "failed") { Failed { viewModel.load() } }
                 stories.isEmpty() -> item(key = "empty") { Empty() }
                 else -> {
+                    item(key = "refreshing") {
+                        AnimatedVisibility(state.isRefreshing, enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                            Row(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("communityRefreshing")
+                                    .semantics(mergeDescendants = true) {},
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(14.dp), color = BuddyColor.InkMuted, strokeWidth = 2.dp)
+                                Text("Actualizando…", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+                            }
+                        }
+                    }
                     item(key = "chips") {
                         LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(top = 18.dp)) {
@@ -255,14 +282,41 @@ private fun Avatar(url: String?, name: String, size: Int) {
     }
 }
 
+/** Esqueleto con la forma de las filas (iOS CommunitySkeleton, Keyla 3 Dic 2026): chips y dos
+ *  filas de tarjetas del tamaño real (foto 270x320 y pie con autor). */
 @Composable
 private fun Skeleton() {
-    Column(Modifier.padding(horizontal = Edge).fillMaxWidth().clip(CardShape).background(BuddyColor.Surface)
-        .semantics { contentDescription = "Cargando publicaciones" }) {
-        Box(Modifier.fillMaxWidth().height(300.dp).background(BuddyColor.GroupedBg))
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(24.dp).background(BuddyColor.GroupedBg, CircleShape))
-            Box(Modifier.width(100.dp).height(13.dp).background(BuddyColor.GroupedBg, RoundedCornerShape(4.dp)))
+    val sk: @Composable (Modifier, androidx.compose.ui.unit.Dp) -> Unit = { m, r ->
+        com.buddy.app.core.designsystem.components.SkeletonBox(m, r)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp).clipToBounds()
+               .clearAndSetSemantics { contentDescription = "Cargando publicaciones"; testTag = "communitySkeleton" },
+           verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(Modifier.padding(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(60, 150, 100).forEach { w -> sk(Modifier.size(w.dp, 34.dp), 17.dp) }
+        }
+        repeat(2) {
+            Column(Modifier.padding(start = Edge), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                sk(Modifier.size(90.dp, 11.dp), 4.dp)
+                sk(Modifier.size(160.dp, 24.dp), 6.dp)
+                sk(Modifier.size(200.dp, 13.dp), 4.dp)
+                Row(Modifier.padding(top = 8.dp).wrapContentWidth(Alignment.Start, unbounded = true),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(2) {
+                        Column(Modifier.width(270.dp).clip(RoundedCornerShape(22.dp)).background(BuddyColor.Surface)) {
+                            sk(Modifier.size(270.dp, 320.dp), 0.dp)
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                sk(Modifier.size(26.dp), 13.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    sk(Modifier.size(90.dp, 12.dp), 4.dp)
+                                    sk(Modifier.size(60.dp, 10.dp), 4.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

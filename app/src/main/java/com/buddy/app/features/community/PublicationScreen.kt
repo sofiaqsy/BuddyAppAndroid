@@ -181,7 +181,7 @@ fun PublicationScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     load()
                 }
-                .onFailure { error = "No se pudo enviar. Revisa tu conexión." }
+                .onFailure { e -> error = CommunityLogic.failureText("No se pudo enviar.", e) }
             sending = false
         }
     }

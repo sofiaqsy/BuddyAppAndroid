@@ -28,6 +28,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +83,9 @@ class BusinessHomeViewModel @Inject constructor(
         /** spotId -> horario de esa sede. */
         val hours: Map<String, List<DayHours>> = emptyMap(),
         val profileSaveError: String? = null,
+        /** «Quitar negocio» en curso y su error (iOS, Keyla 4 Dic 2026). */
+        val removingBusiness: Boolean = false,
+        val removeBusinessError: String? = null,
         /** Lugares nuevos que esperan aprobación ("En revisión", 26 Nov 2026). */
         val pending: Set<String> = emptySet(),
         /** Entrada y Lugar turístico de la sede principal: los resúmenes de sus filas (iOS, 3 Dic 2026). */
@@ -390,11 +396,29 @@ class BusinessHomeViewModel @Inject constructor(
     /** Negocios a 60 m de un punto nuevo: «¿Tu negocio ya está en Buddy?» (iOS checkBeforeNew). */
     suspend fun businessesNear(lat: Double, lng: Double): List<com.buddy.app.features.home.data.ApiNearbySpot> =
         runCatching { homeApi.nearbySpots(lat, lng, 60).spots }.getOrDefault(emptyList())
+            .filterNot { it.isPublicPlace } // plazas y miradores no son negocios (iOS, 4 Dic 2026)
 
     /** El buscador de ciudades: solo destinos, sin repetir (iOS DestinationChipsPicker.search). */
     suspend fun searchCities(q: String): List<CoverageDestination> =
         runCatching { api.searchDestinations(q, 8).items }.getOrDefault(emptyList())
             .let(LocationPickerLogic::cityResults)
+
+    /**
+     * «Quitar negocio» (iOS, Keyla 4 Dic 2026): borra el vínculo de esta cuenta en Buddy y lo saca
+     * del teléfono; la pestaña vuelve a «Yo». Sin señal no se quita nada y se dice.
+     */
+    fun removeBusiness(farmId: String) {
+        if (_state.value.removingBusiness) return
+        _state.update { it.copy(removingBusiness = true, removeBusinessError = null) }
+        viewModelScope.launch {
+            val result = runCatching { BusinessStore.remove(ctx, farmId) { api.unlink(it) } }
+            result.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+            _state.update {
+                it.copy(removingBusiness = false,
+                        removeBusinessError = if (result.isFailure) "No pudimos quitar el negocio. Intenta de nuevo." else null)
+            }
+        }
+    }
 
     fun setMain(farmId: String, spotId: String) {
         BusinessStore.setMainSpot(ctx, farmId, spotId)
@@ -412,7 +436,10 @@ class BusinessHomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             // Buddy necesita el vínculo con el negocio (lo valida Apartalo) para mostrar sus lugares.
-            runCatching { api.link(LinkBody(FincasAuth.validIdToken(ctx))) }
+            // Solo se pide si falta: el servidor vincula TODOS los negocios de la persona y volvería a
+            // agregar uno quitado con «Quitar negocio» (iOS también vincula solo cuando falta).
+            val linked = runCatching { api.links().links.orEmpty().any { it.farmId == farmId } }.getOrDefault(false)
+            if (!linked) runCatching { api.link(LinkBody(FincasAuth.validIdToken(ctx))) }
             val main = BusinessStore.mainSpot(ctx, farmId)
             val spots = runCatching { api.farmSpots(farmId).spots.sortedByDescending { it.id == main } }
             OwnerSpots.map.value = spots.getOrDefault(emptyList()).associate { it.id.lowercase() to farmId }
@@ -548,6 +575,8 @@ fun BusinessHomeScreen(
                         com.buddy.app.features.place.PlaceNav.Screen.BusinessEntry(editorRoute(it))) } },
                     onEditTourist = { mainSpotId?.let { com.buddy.app.features.place.PlaceNav.open(
                         com.buddy.app.features.place.PlaceNav.Screen.BusinessTourist(editorRoute(it))) } },
+                    businessName = business.name,
+                    onRemoveBusiness = { vm.removeBusiness(farmId) },
                 )
             }
         } else {
@@ -560,12 +589,8 @@ fun BusinessHomeScreen(
                 )
             }
             when {
-                s.loading -> item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BuddyColor.Brand)
-                        Text("Cargando productos", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
-                    }
-                }
+                // Esqueleto con la forma de las filas de productos (iOS, 3 Dic 2026).
+                s.loading -> item { ProductsSkeleton() }
                 s.productsError != null -> item { Text(s.productsError!!, style = BuddyType.Footnote, color = BuddyColor.InkMuted) }
                 s.products.isEmpty() -> item { Text(if (OfferUnits.isServiceFarm(farmId)) "Aún no hay servicios." else "Aún no hay productos.", style = BuddyType.Footnote, color = BuddyColor.InkMuted) }
                 else -> items(s.products, key = { it.id }) { p -> ProductRow(p, isService = OfferUnits.isServiceFarm(farmId),
@@ -741,4 +766,23 @@ private fun InviteTeamDialog(business: FincasAuth.Business, onClose: () -> Unit)
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Listo", color = BuddyColor.InkMuted) } },
     )
+}
+
+/** «Cargando tus productos»: tres filas con foto y textos (iOS BusinessHomeView). */
+@Composable
+private fun ProductsSkeleton() {
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Cargando tus productos"; testTag = "productsSkeleton" },
+           verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        com.buddy.app.core.designsystem.components.SkeletonBox(Modifier.size(110.dp, 11.dp), 4.dp)
+        listOf(160, 130, 180).forEach { w ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color.White).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                com.buddy.app.core.designsystem.components.SkeletonBox(Modifier.size(64.dp), 16.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.buddy.app.core.designsystem.components.SkeletonBox(Modifier.size(w.dp, 14.dp), 4.dp)
+                    com.buddy.app.core.designsystem.components.SkeletonBox(Modifier.size(90.dp, 12.dp), 4.dp)
+                }
+            }
+        }
+    }
 }

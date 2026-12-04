@@ -201,15 +201,18 @@ fun InicioRows(
                 item(key = "empty") { Box(Modifier.padding(top = 24.dp)) { EmptyState() } }
             } else {
                 if (shortcuts.isNotEmpty()) item(key = "shortcuts") {
-                    Box(Modifier.padding(top = 24.dp)) { CategoryShortcutRow(shortcuts) { openListado(it) } }
+                    // Tocar Inicio otra vez vuelve cada fila a su primera tarjeta (iOS, Keyla 4 Dic 2026).
+                    Box(Modifier.padding(top = 24.dp)) { androidx.compose.runtime.key(ui.reshuffleToken) { CategoryShortcutRow(shortcuts) { openListado(it) } } }
                 }
                 if (tourist.isNotEmpty()) item(key = "tourist") {
                     Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         HomeSectionHeader("Visita", "Lugares turísticos", "Cataratas, miradores y naturaleza")
-                        LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.Top) {
-                            items(InicioRowsLogic.rotated(tourist, ui.reshuffleToken), key = { it.id }) { card ->
-                                Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card, touristKinds[card.id.lowercase()]) }
+                        androidx.compose.runtime.key(ui.reshuffleToken) {
+                            LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top, modifier = Modifier.testTag("touristRow")) {
+                                items(InicioRowsLogic.rotated(tourist, ui.reshuffleToken), key = { it.id }) { card ->
+                                    Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card, touristKinds[card.id.lowercase()]) }
+                                }
                             }
                         }
                     }
@@ -236,7 +239,7 @@ fun InicioRows(
                         if (ui.localServices.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             HomeSectionHeader("Contrata", "Servicios locales", "Transporte, guías, mecánica, traductores y más")
                             val types = remember(ui.localServices) { InicioRowsLogic.serviceTypes(ui.localServices.map { it.card.category }) }
-                            if (types.size > 1) {
+                            if (types.size > 1) androidx.compose.runtime.key(ui.reshuffleToken) {
                                 LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(types, key = { it }) { t ->
                                         com.buddy.app.core.designsystem.components.BuddyFilterChip(
@@ -254,9 +257,11 @@ fun InicioRows(
                         val more = InicioRowsLogic.rotated(local.filter { it.id !in nearbyIds }, ui.reshuffleToken)
                         if (more.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             HomeSectionHeader("También", "Descubre más negocios", "Una selección distinta cada vez")
-                            LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.Top) {
-                                items(more, key = { it.id }) { card -> Box(Modifier.pressable { onOpenPlace(card) }) { DiscoverGridCard(card) } }
+                            androidx.compose.runtime.key(ui.reshuffleToken) {
+                                LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top) {
+                                    items(more, key = { it.id }) { card -> Box(Modifier.pressable { onOpenPlace(card) }) { DiscoverGridCard(card) } }
+                                }
                             }
                         }
                     }

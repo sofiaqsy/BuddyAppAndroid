@@ -149,14 +149,21 @@ fun TouristPlaceScreen(card: ApiPlaceCard, onClose: () -> Unit, onOpenPlace: (Ap
     Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).testTag("touristPlaceScreen")) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag("touristPlaceList")) {
             // ── Foto grande ─────────────────────────────────────────────────
-            Box(Modifier.fillMaxWidth().height(330.dp).background(BuddyColor.Arena)) {
+            // Foto entera, con sus proporciones reales, sobre la misma foto desenfocada, como en la
+            // página del negocio (iOS, Keyla 4 Dic 2026). 430 dp, como la galería del negocio.
+            Box(Modifier.fillMaxWidth().height(DetailGalleryHeight).background(BuddyColor.Arena)) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { i ->
                     val url = photos.getOrNull(i)
                     if (url != null) {
-                        AsyncImage(
-                            model = url, contentDescription = "Foto de ${card.name}", contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().photoSource("tourist|$spotId|$i").pressable { viewerStart = i },
-                        )
+                        Box(Modifier.fillMaxSize()) {
+                            BlurredPhotoFill(url)
+                            AsyncImage(
+                                model = url, contentDescription = "Foto de ${card.name}", contentScale = ContentScale.Fit,
+                                // Bajo los botones de arriba y sobre la hoja que sube 28 dp.
+                                modifier = Modifier.fillMaxSize().padding(top = 54.dp, bottom = 28.dp)
+                                    .photoSource("tourist|$spotId|$i").pressable { viewerStart = i },
+                            )
+                        }
                     }
                 }
                 if (photos.size > 1) {

@@ -150,4 +150,34 @@ class CommunityLogicTest {
         assertEquals("S1", built.id); assertEquals("Moali", built.name); assertEquals("D1", built.destinationId)
         assertEquals("Villa Rica", built.destinationName); assertEquals("c", built.coverUrl)
     }
+
+    // iOS a6f6907 (4 Dic 2026): «Recientes» se recarga tras subir o publicar.
+    @Test fun contentChanged_firstVersionIsOnlyNoted() {
+        assertEquals(false, CommunityLogic.contentChanged(null, 0))
+        assertEquals(false, CommunityLogic.contentChanged(null, 3))
+    }
+
+    @Test fun contentChanged_reloadsOnlyWhenTheVersionMoved() {
+        assertEquals(false, CommunityLogic.contentChanged(2, 2))
+        assertEquals(true, CommunityLogic.contentChanged(2, 3))
+    }
+
+    // iOS a6f6907: «Revisa tu conexión» solo cuando falló la red.
+    @Test fun failureText_networkErrorsAskToCheckTheConnection() {
+        assertEquals("No se pudo enviar. Revisa tu conexión.",
+            CommunityLogic.failureText("No se pudo enviar.", java.io.IOException("offline")))
+        assertEquals("No pudimos guardar tu cambio. Revisa tu conexión.",
+            CommunityLogic.failureText("No pudimos guardar tu cambio.", java.net.SocketTimeoutException()))
+        assertEquals("No se pudo enviar. Revisa tu conexión.",
+            CommunityLogic.failureText("No se pudo enviar.", java.net.UnknownHostException()))
+    }
+
+    @Test fun failureText_serverErrorsSayTryAgain() {
+        val http500 = retrofit2.HttpException(
+            retrofit2.Response.error<Any>(500, okhttp3.ResponseBody.Companion.create(null, "")))
+        assertEquals("No se pudo enviar. Intenta de nuevo.", CommunityLogic.failureText("No se pudo enviar.", http500))
+        assertEquals("No pudimos guardar tu cambio. Intenta de nuevo.",
+            CommunityLogic.failureText("No pudimos guardar tu cambio.", kotlinx.serialization.SerializationException("bad json")))
+        assertEquals("No se pudo enviar. Intenta de nuevo.", CommunityLogic.failureText("No se pudo enviar.", IllegalStateException()))
+    }
 }

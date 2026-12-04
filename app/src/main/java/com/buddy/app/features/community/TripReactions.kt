@@ -105,9 +105,9 @@ object TripReactionStore {
                     states[j.id] = State(r.likedByMe, r.likesCount, r.savedByMe)
                     if (kind == "save") savedVersion++
                 }
-                .onFailure {
+                .onFailure { e ->
                     states[j.id] = before
-                    notice = "No pudimos guardar tu cambio. Revisa tu conexión."
+                    notice = CommunityLogic.failureText("No pudimos guardar tu cambio.", e)
                 }
             pending -= j.id
         }

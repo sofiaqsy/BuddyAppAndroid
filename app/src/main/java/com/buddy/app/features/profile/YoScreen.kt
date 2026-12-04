@@ -84,6 +84,8 @@ fun YoScreen(
     onOpenBook: (ApiJourney, Int, Boolean) -> Unit = { _, _, _ -> },
     /** "Editar trip": abre el editor del trip en curso (Agregar · Guardar · Publicar). */
     onOpenTripEditor: (ApiJourney) -> Unit = {},
+    /** Sube al tocar Yo estando en Yo: vuelve a «Tu perfil» y recarga con el esqueleto. */
+    reselectToken: Int = 0,
     viewModel: YoViewModel = hiltViewModel(),
     sessionViewModel: SessionViewModel = hiltViewModel(),
     // El MISMO ViewModel que usa el tab Tu trip (scope de Activity): añadir un
@@ -206,6 +208,24 @@ fun YoScreen(
             runCatching { com.buddy.app.features.community.FollowStore.load(context) }
         }
     }
+    // Tocar Yo otra vez: vuelve a «Tu perfil» y recarga mostrando el esqueleto al menos
+    // 0,6 s, como Inicio (iOS, Keyla 4 Dic 2026). Lo que falla no borra lo que se veía.
+    var tabReloading by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(reselectToken) {
+        if (reselectToken == 0) return@LaunchedEffect
+        YoNav.closeAll()
+        if (session?.isVerified != true) return@LaunchedEffect
+        tabReloading = true
+        try {
+            com.buddy.app.core.designsystem.components.TabReload.atLeast {
+                viewModel.refresh()
+                runCatching { com.buddy.app.features.community.FollowStore.load(context) }
+                if (profileTab == "guardados") SavedStore.load(services)
+            }
+        } finally {
+            tabReloading = false
+        }
+    }
     val currentTrip = tripsState.selectedTrip ?: draftTrip
 
     // Yo · Tu perfil (tableros del 1-2 Dic 2026): encabezado con cuentas, Compartir y
@@ -234,10 +254,9 @@ fun YoScreen(
                 error = signInError,
                 onGoogle = { sessionViewModel.signInWithGoogle(context) },
             )
-        } else if (state.isLoading) {
-            Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp)
-            }
+        } else if (state.isLoading || tabReloading) {
+            // Esqueleto con la forma del perfil en lugar del círculo (iOS ProfileSkeleton, 3-4 Dic 2026).
+            com.buddy.app.core.designsystem.components.ProfileSkeleton()
         } else if (state.loadFailed && state.user == null) {
             // Sin señal y nada guardado en el teléfono: decirlo y dar «Reintentar»
             // (antes el círculo de carga no terminaba nunca). Mismo estilo que el perfil ajeno.

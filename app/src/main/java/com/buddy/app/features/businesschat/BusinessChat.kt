@@ -345,10 +345,32 @@ class VisitorInboxViewModel @Inject constructor(private val api: HomeApi) : View
     val state: StateFlow<UiState> = _state.asStateFlow()
     fun load(farmId: String? = null) = viewModelScope.launch {
         _state.update { it.copy(refreshing = !it.loading) }
-        runCatching { api.bizConversations(farmId).conversations }
-            .onSuccess { list -> _state.update { UiState(loading = false, items = list) }; BizPending.update(list, asBusiness = farmId != null) }
+        show(runCatching { api.bizConversations(farmId).conversations }, farmId)
+    }
+
+    private var skeletonJob: kotlinx.coroutines.Job? = null
+
+    /** Segundo toque en Conexiones: recarga con el esqueleto, al menos 0,6 s (iOS, Keyla 4 Dic 2026). */
+    fun reloadShowingSkeleton(farmId: String? = null) {
+        if (skeletonJob?.isActive == true) return
+        skeletonJob = viewModelScope.launch {
+            _state.update { it.copy(loading = true, refreshing = false) }
+            show(com.buddy.app.core.designsystem.components.TabReload.atLeast {
+                runCatching { api.bizConversations(farmId).conversations }
+            }, farmId, endsSkeleton = true)
+        }
+    }
+
+    /**
+     * Pone la respuesta en pantalla. Una carga normal que llega mientras dura el esqueleto del
+     * segundo toque no lo apaga antes de tiempo: solo esa recarga lo quita.
+     */
+    private fun show(result: Result<List<BizConversation>>, farmId: String?, endsSkeleton: Boolean = false) {
+        val keepSkeleton = !endsSkeleton && skeletonJob?.isActive == true
+        result
+            .onSuccess { list -> _state.update { UiState(loading = keepSkeleton, items = list) }; BizPending.update(list, asBusiness = farmId != null) }
             // Sin señal se queda lo que ya se veía.
-            .onFailure { _state.update { it.copy(loading = false, refreshing = false, error = "No pudimos cargar tus conversaciones. Desliza hacia abajo para intentar de nuevo.") } }
+            .onFailure { _state.update { it.copy(loading = keepSkeleton, refreshing = false, error = "No pudimos cargar tus conversaciones. Desliza hacia abajo para intentar de nuevo.") } }
     }
 }
 

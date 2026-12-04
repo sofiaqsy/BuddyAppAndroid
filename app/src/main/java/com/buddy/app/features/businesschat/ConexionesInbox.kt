@@ -73,8 +73,11 @@ private val TipBorder = Color(0xFFCFCDC4)
 fun VisitorInbox(onOpen: (BusinessChatTarget) -> Unit, empty: @Composable () -> Unit, reloadKey: Any? = null,
                  /** Negocio activo: las preguntas de los visitantes a ese negocio. */
                  farmId: String? = null,
+                 /** Sube con cada toque a Conexiones estando en Conexiones: recarga con el esqueleto. */
+                 reselectToken: Int = 0,
                  vm: VisitorInboxViewModel = hiltViewModel()) {
     LaunchedEffect(reloadKey, farmId) { vm.load(farmId) }
+    LaunchedEffect(reselectToken) { if (reselectToken > 0) vm.reloadShowingSkeleton(farmId) }
     val s by vm.state.collectAsStateWithLifecycle()
     VisitorInboxContent(s, asBusiness = farmId != null, onRefresh = { vm.load(farmId) }, onOpen = onOpen, empty = empty)
 }
@@ -87,7 +90,8 @@ fun VisitorInboxContent(s: VisitorInboxViewModel.UiState, asBusiness: Boolean, o
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("todas") }
     when {
-        s.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = BuddyColor.Verde900, strokeWidth = 2.5.dp) }
+        // Misma forma que la lista real (iOS BusinessInboxSkeleton, Keyla 4 Dic 2026).
+        s.loading -> com.buddy.app.core.designsystem.components.BusinessInboxSkeleton()
         s.items.isEmpty() -> PullToRefreshBox(isRefreshing = s.refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
             // Se puede jalar para recargar también cuando está vacía (p. ej. sin señal).
             LazyColumn(Modifier.fillMaxSize()) { item { Box(Modifier.fillParentMaxSize()) { empty() } } }

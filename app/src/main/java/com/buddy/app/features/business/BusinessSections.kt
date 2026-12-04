@@ -304,8 +304,8 @@ internal fun HoursListSection(
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(sp.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
-                        Text(h?.let { HoursSummary.text(it) } ?: "Sin horario", fontSize = 14.sp,
-                             color = if (h == null) BuddyColor.Verde900 else BuddyColor.InkMuted)
+                        // Sin horario no se muestra nada, como en la lista de ubicaciones (iOS, 4 Dic 2026).
+                        if (h != null) Text(HoursSummary.text(h), fontSize = 14.sp, color = BuddyColor.InkMuted)
                     }
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(18.dp))
                 }

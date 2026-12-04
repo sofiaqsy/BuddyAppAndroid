@@ -264,6 +264,12 @@ internal fun BusinessLocationsSection(
     // Las ciudades de las ubicaciones sin local, para su fila (iOS loadCities).
     val noPlaceIds = s.spots.filter { it.noPlace == true }.map { it.id }
     LaunchedEffect(noPlaceIds) { noPlaceIds.forEach(vm::loadCoverage) }
+    // Sin ubicaciones: directo a «¿Dónde está tu negocio?». La tarjeta «Aún no estás en el
+    // mapa» repetía las mismas opciones (iOS, Keyla 4 Dic 2026); sigue en LocationsContent.
+    if (s.spots.isEmpty() && !s.profileLoading) {
+        BusinessAddLocationScreen(route, onClose = onClose, vm = vm)
+        return
+    }
     // Tocar la fila o «Editar»: la ubicación con punto o «Sin local físico» (iOS locationEditor).
     val open: (FarmSpot) -> Unit = { sp ->
         PlaceNav.open(if (sp.noPlace == true) PlaceNav.Screen.BusinessNoPlace(route)
@@ -381,8 +387,10 @@ private fun LocationRow(sp: FarmSpot, isMain: Boolean, s: BusinessHomeViewModel.
             }
             Text(if (sp.noPlace == true) LocationPickerLogic.noPlaceSubtitle(s.coverage[sp.id]) else s.cities[sp.id] ?: "Punto en el mapa", fontSize = 12.sp,
                  color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(s.hours[sp.id]?.let { HoursSummary.text(it) } ?: "Sin horario", fontSize = 12.sp, color = BuddyColor.Ink,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Sin horario no se muestra nada (iOS, 4 Dic 2026).
+            s.hours[sp.id]?.let { h ->
+                Text(HoursSummary.text(h), fontSize = 12.sp, color = BuddyColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         Box(Modifier.size(44.dp).clickable { menu = true }.semantics { contentDescription = "Opciones de ${sp.name}"; role = Role.Button },
             Alignment.Center) {

@@ -173,6 +173,10 @@ fun BusinessLocationMapScreen(route: PlaceNav.BusinessLocationRoute, onClose: ()
         businessName = route.businessName, title = LP.mapTitle(s.spots.size, sp?.name), name = name, lat = lat, lng = lng,
         address = address, reference = s.references[route.spotId], error = error, saving = saving, onClose = onClose,
         onMove = { error = null; moving = true }, onSaveReference = { save(null, null, it) },
+        // Ubicación → Cómo llegar (iOS 5f2a600): para cualquier negocio con un lugar.
+        onHowToGet = if (sp != null && route.spotId.isNotEmpty()) ({
+            PlaceNav.open(PlaceNav.Screen.BusinessHowToGet(PlaceNav.HowToGetRoute(route.farmId, route.spotId, name, sp.lat, sp.lng)))
+        }) else null,
     )
 }
 
@@ -182,6 +186,7 @@ internal fun LocationMapContent(
     businessName: String, title: String, name: String, lat: Double, lng: Double, address: String?, reference: String?,
     error: String?, saving: Boolean, onClose: () -> Unit, onMove: () -> Unit, onSaveReference: (String) -> Unit,
     showMap: Boolean = true,
+    onHowToGet: (() -> Unit)? = null,
 ) {
     var editingRef by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -227,6 +232,7 @@ internal fun LocationMapContent(
                 PillButton(if (saving) "Guardando…" else "Editar referencia", filled = false, enabled = !saving, height = 48,
                            modifier = Modifier.weight(1f).testTag("editReference")) { draft = reference.orEmpty(); editingRef = true }
             }
+            onHowToGet?.let { HowToGetLinkRow("Opcional · paso a paso desde un punto conocido", "locationHowToGet", it) }
         }
     }
 }
@@ -447,6 +453,9 @@ internal fun AddLocationFlow(
     onClose: () -> Unit,
     initialStep: AddStep = AddStep.Where,
     showMap: Boolean = true,
+    /** El paso «Buscar en el mapa» (nombre, lat, lng al confirmar). Null = ElegirLugarEnMapa; las
+     *  pruebas ponen uno simple porque el mapa real necesita Hilt. */
+    mapPicker: (@Composable (onPropose: (String, Double, Double) -> Unit, onBack: () -> Unit) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableStateOf(initialStep) }
@@ -517,7 +526,8 @@ internal fun AddLocationFlow(
         checkBeforeNew(businessName, c.lat, c.lng)
     }
     when (step) {
-        AddStep.Map -> ElegirLugarEnMapa(
+        AddStep.Map -> if (mapPicker != null) mapPicker({ n, a, b -> checkBeforeNew(n.ifBlank { businessName }, a, b) }, { back() })
+        else ElegirLugarEnMapa(
             initialLat = here?.lat ?: LP.VillaRicaLat, initialLng = here?.lng ?: LP.VillaRicaLng,
             categories = emptyList(), isSubmitting = checking, errorMessage = error,
             onBack = { back() },
@@ -554,13 +564,13 @@ internal fun AddLocationFlow(
     }
 }
 
-/** La barra de «Agregar ubicación»: atrás y el título, como el mapa (iOS barra sólida). */
+/** La barra de «Agregar ubicación»: solo el botón redondo sobre el Lienzo, sin barra blanca
+ *  ni título (iOS, Keyla 4 Dic 2026: «parece otra ventana encima»). */
 @Composable
 private fun PickerBar(onBack: () -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    Box(Modifier.fillMaxWidth().background(BuddyColor.Surface).padding(top = top).height(56.dp)) {
-        CircleBackButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp), label = "Volver")
-        Text("Agregar ubicación", style = BuddyType.Headline, color = BuddyColor.Ink, modifier = Modifier.align(Alignment.Center))
+    Box(Modifier.fillMaxWidth().background(BuddyColor.Lienzo).padding(top = top).padding(horizontal = 20.dp, vertical = 6.dp)) {
+        CircleBackButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart), label = "Volver")
     }
 }
 
@@ -591,10 +601,10 @@ private fun WhereStep(businessName: String, hereAddress: String?, error: String?
         StepDots(1, 2)
         StepTitle("PASO 1 DE 2 · UBICACIÓN", "¿Dónde está ${businessName.ifBlank { "tu negocio" }}?",
                   "Los viajeros llegarán a este punto, así que marca la entrada.")
-        WhereOption(BuddyIconName.MiUbicacion, filled = true, title = "Estoy en mi negocio ahora", badge = "MÁS PRECISO",
-                    subtitle = LP.hereSubtitle(hereAddress), chevron = false, busy = busy, tag = "whereHere", onClick = onHere)
+        // «Estoy en mi negocio ahora» quitado (iOS, Keyla 4 Dic 2026). useCurrentLocation y
+        // LP.hereSubtitle siguen en el código, como en iOS.
         WhereOption(BuddyIconName.Explorar, filled = false, title = "Buscar en el mapa", badge = null,
-                    subtitle = "Si no estás en tu negocio ahora", chevron = true, tag = "whereMap", onClick = onMap)
+                    subtitle = "Mueve el mapa hasta la entrada de tu negocio", chevron = true, busy = busy, tag = "whereMap", onClick = onMap)
         WhereOption(BuddyIconName.Productos, filled = false, title = "No tengo local físico", badge = null,
                     subtitle = "Vendo por delivery o en ferias. Aparecerás en las listas, no en el mapa.", chevron = true,
                     duotone = false, tag = "whereNoPlace", onClick = onNoPlace)

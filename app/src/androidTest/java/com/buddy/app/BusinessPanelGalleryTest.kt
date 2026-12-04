@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -238,7 +239,8 @@ class BusinessPanelGalleryTest {
         s = loaded.copy(spots = listOf(spot, spot2), cities = mapOf("s1" to "Villa Rica"), hours = mapOf("s1" to DayHours.defaults()))
         compose.onAllNodesWithTag("locationRow").assertCountEquals(2)
         compose.onNode(hasText("PRINCIPAL")).assertExists()
-        compose.onNode(hasText("Sin horario")).assertExists()
+        // Sin horario no se muestra nada (iOS 5f2a600, Keyla 4 Dic 2026).
+        assertEquals(0, compose.onAllNodes(hasText("Sin horario")).fetchSemanticsNodes().size)
         compose.waitForIdle()
         shot("panel-10-locations")
         // «Editar» abre la misma pantalla que tocar la fila (iOS locationEditor).
@@ -251,6 +253,42 @@ class BusinessPanelGalleryTest {
         compose.onNodeWithText("Quitar").performClick()
         assertEquals("s2", removed?.id)
     }
+    private fun removablePanel(s: BusinessHomeViewModel.State, onRemove: () -> Unit) = compose.setContent {
+        Box(Modifier.fillMaxSize().background(BuddyColor.Lienzo).verticalScroll(rememberScrollState()).padding(20.dp)) {
+            BusinessPanel(s, isLinked = true, onShowProducts = {}, onOpenSection = {}, onOpenHours = {},
+                          onEditEntry = {}, onEditTourist = {}, businessName = "Lunayesitos", onRemoveBusiness = onRemove)
+        }
+    }
+
+    /** «Quitar negocio» (iOS, Keyla 4 Dic 2026): pide confirmar y Cancelar no quita nada. Sin servidor. */
+    @Test fun removeBusiness_asksFirst_cancelKeepsIt() {
+        var removed = 0
+        removablePanel(loaded.copy(spots = listOf(spot))) { removed++ }
+        compose.onNodeWithTag("removeBusiness").performScrollTo().performClick()
+        compose.onNodeWithText("¿Quitar «Lunayesitos»?").assertExists()
+        compose.onNodeWithText("Deja de verse en tu cuenta y ya no podrás administrarlo desde Buddy.").assertExists()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.runOnIdle { assertEquals(0, removed) }
+        compose.onNodeWithTag("removeBusiness").performScrollTo().performClick()
+        compose.onNodeWithTag("removeBusinessConfirm").performClick()
+        compose.runOnIdle { assertEquals(1, removed) }
+    }
+
+    /** Sin señal no se quita nada y se dice; mientras se quita, el botón no responde. */
+    @Test fun removeBusiness_errorShown_busyDisabled() {
+        removablePanel(loaded.copy(spots = listOf(spot), removingBusiness = true,
+                                   removeBusinessError = "No pudimos quitar el negocio. Intenta de nuevo.")) {}
+        compose.onNodeWithTag("removeBusinessError").performScrollTo().assertExists()
+        compose.onNodeWithText("No pudimos quitar el negocio. Intenta de nuevo.").assertExists()
+        compose.onNodeWithTag("removeBusiness").assertIsNotEnabled()
+    }
+
+    /** Sin la acción (p. ej. pruebas viejas) el panel no muestra el botón. */
+    @Test fun removeBusiness_hiddenWithoutAction() {
+        panel(loaded.copy(spots = listOf(spot)))
+        assertEquals(0, compose.onAllNodesWithTag("removeBusiness").fetchSemanticsNodes().size)
+    }
+
 }
 
 private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.assertCountEquals0() = assertCountEquals(0)

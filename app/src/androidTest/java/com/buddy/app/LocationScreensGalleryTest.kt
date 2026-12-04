@@ -130,6 +130,19 @@ class LocationScreensGalleryTest {
         assertEquals(1, hasPlace)
     }
 
+    /** Paso 1 → «Buscar en el mapa» → «Confirmar este punto» (mapa de prueba: el real usa Hilt). */
+    private fun proposeOnMap() {
+        compose.onNodeWithTag("whereMap").performClick()
+        compose.onNodeWithText("Confirmar este punto").performClick()
+    }
+
+    /** El mapa de prueba: confirma el punto de la Plaza de Villa Rica. */
+    private val testMap: @androidx.compose.runtime.Composable ((String, Double, Double) -> Unit, () -> Unit) -> Unit = { propose, _ ->
+        androidx.compose.material3.TextButton(onClick = { propose("", -10.7351, -75.2676) }) {
+            androidx.compose.material3.Text("Confirmar este punto")
+        }
+    }
+
     @Test fun add_noPlace_prefillsCity_andSaves() {
         var savedCities: List<CoverageDestination>? = null
         compose.setContent {
@@ -146,8 +159,8 @@ class LocationScreensGalleryTest {
             )
         }
         compose.onNodeWithText("¿Dónde está Lunayesitos?").assertExists()
-        compose.onNodeWithText("MÁS PRECISO").assertExists()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Usar mi ubicación: Jirón Lima, Villa Rica").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Buscar en el mapa").assertExists()
+        assertEquals(0, compose.onAllNodesWithText("MÁS PRECISO").fetchSemanticsNodes().size)
         shot("location-6-add-where")
         compose.onNodeWithTag("whereNoPlace").performClick()
         compose.onNodeWithText("Confirma tu ubicación").assertExists()
@@ -175,11 +188,11 @@ class LocationScreensGalleryTest {
                 streetAt = { _, _ -> null },
                 onSavePlace = { p, done -> saved = p; done(answer) },
                 onSaveNoPlace = { _, done -> done(null) },
-                onClose = {},
+                onClose = {}, mapPicker = testMap,
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("whereHere").performClick()
+        proposeOnMap()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("confirmNewStep").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("¿Tu negocio ya está en Buddy?").assertExists()
         compose.onNodeWithText("Encontramos este negocio a 40 m del punto que elegiste. Así evitamos que aparezca dos veces.").assertExists()
@@ -211,11 +224,11 @@ class LocationScreensGalleryTest {
                 businessesNear = { _, _ -> listOf(ApiNearbySpot(id = "c1", name = "Café Rosal", lat = -10.7352, lng = -75.2677, distanceMeters = 40),
                                                   ApiNearbySpot(id = "c2", name = "Panadería Villa", lat = -10.7353, lng = -75.2678, distanceMeters = 55)) },
                 resolveCity = { _, _ -> null }, searchCities = { emptyList() }, streetAt = { _, _ -> null },
-                onSavePlace = { p, done -> saved = p; done(null) }, onSaveNoPlace = { _, done -> done(null) }, onClose = {},
+                onSavePlace = { p, done -> saved = p; done(null) }, onSaveNoPlace = { _, done -> done(null) }, onClose = {}, mapPicker = testMap,
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("whereHere").performClick()
+        proposeOnMap()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("nearbyBusiness").fetchSemanticsNodes().size == 2 }
         compose.onNodeWithText("Encontramos estos negocios cerca del punto que elegiste. Así evitamos que aparezcan dos veces.").assertExists()
         compose.onAllNodesWithText("Es mi negocio: pedir acceso")[1].performClick()
@@ -233,9 +246,9 @@ class LocationScreensGalleryTest {
                 streetAt = { _, _ -> null }, onSavePlace = { _, d -> d(null) }, onSaveNoPlace = { _, d -> d(null) }, onClose = {},
             )
         }
-        compose.onNodeWithText("Usar mi ubicación").assertExists()
-        compose.onNodeWithTag("whereHere").performClick()
-        compose.onNodeWithText(LocationPickerLogic.NoLocation).assertExists()
+        // «Estoy en mi negocio ahora» ya no está (iOS, 4 Dic 2026): el mapa es el camino.
+        assertEquals(0, compose.onAllNodesWithText("Estoy en mi negocio ahora").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Mueve el mapa hasta la entrada de tu negocio").assertExists()
         // Paso 2 sin elección: «Guardar ubicación» apagado.
         compose.onNodeWithTag("whereNoPlace").performClick()
         compose.onNodeWithTag("saveLocation").performScrollTo().assertHasNoClickAction()

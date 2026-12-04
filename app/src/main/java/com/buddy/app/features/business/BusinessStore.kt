@@ -42,10 +42,51 @@ object BusinessStore {
             .putString("list", arr.toString()).putString("active", _activeFarmId.value).apply()
     }
 
+    /** Negocios que la persona quitó de su cuenta: la sincronización no los vuelve a agregar (iOS removedIds). */
+    private fun removedIds(ctx: Context): Set<String> =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("removed", emptySet()).orEmpty()
+
+    /** Lo que Apartalo devuelve, sin los negocios que la persona quitó. */
+    fun visible(list: List<FincasAuth.Business>, removed: Set<String>) =
+        list.filter { it.farmId != null && it.farmId !in removed }
+
+    /**
+     * «Quitar negocio» (iOS AccountStore.removeBusiness, Keyla 4 Dic 2026): [unlink] borra el
+     * vínculo en el servidor y luego sale del teléfono. Si [unlink] falla no se quita nada.
+     * El negocio sigue en Apartalo.
+     */
+    suspend fun remove(ctx: Context, farmId: String, unlink: suspend (String) -> Unit) {
+        load(ctx)
+        unlink(farmId)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet("removed", removedIds(ctx) + farmId).apply()
+        _businesses.value = _businesses.value.filterNot { it.farmId == farmId }
+        if (_activeFarmId.value == farmId) _activeFarmId.value = null
+        save(ctx)
+    }
+
+    /** Los negocios llamados [name] (sin importar mayúsculas) que la persona había quitado. */
+    fun removedNamed(list: List<FincasAuth.Business>, name: String, removed: Set<String>): List<String> =
+        list.filter { it.name.equals(name, ignoreCase = true) }.mapNotNull { it.farmId }.filter { it in removed }.distinct()
+
+    /**
+     * Volver a agregar a propósito un negocio quitado (Keyla, 4 Dic 2026): [link] lo vincula en el
+     * servidor pidiéndolo en restoreFarmIds, y solo si responde deja de estar quitado en el teléfono.
+     * Si [link] falla, el negocio sigue quitado y se puede reintentar.
+     */
+    suspend fun restoreByName(ctx: Context, name: String, link: suspend (List<String>) -> Unit) {
+        load(ctx)
+        val ids = removedNamed(FincasAuth.businesses(ctx), name, removedIds(ctx))
+        if (ids.isEmpty()) return
+        link(ids)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet("removed", removedIds(ctx) - ids.toSet()).apply()
+    }
+
     /** Trae del servidor los negocios aprobados de esta persona. */
     suspend fun sync(ctx: Context) {
         load(ctx)
-        val list = FincasAuth.businesses(ctx).filter { it.farmId != null }
+        val list = visible(FincasAuth.businesses(ctx), removedIds(ctx))
         _businesses.value = list
         if (_activeFarmId.value != null && list.none { it.farmId == _activeFarmId.value }) _activeFarmId.value = null
         save(ctx)

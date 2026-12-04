@@ -72,7 +72,7 @@ class MemoirPublishViewModel @Inject constructor(
             }
         }
         withContext(Dispatchers.Main) {
-            if (ok) UploadStatus.finished()
+            if (ok) UploadStatus.published()
             else UploadStatus.failed { publish(journey, pages, persistence) }
         }
         return ok

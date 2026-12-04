@@ -137,9 +137,11 @@ fun BusinessPageScreen(card: ApiPlaceCard, onClose: () -> Unit, onEdit: (ApiPlac
         coroutineScope {
             launch {
                 info = SpotSaves.load(services, spotId)
-                if (info?.touristKind != null) {
-                    touristVisit = runCatching { services.place.visitInfo(spotId).info }.getOrNull()
-                }
+            }
+            launch {
+                // Todo negocio puede tener «Cómo llegar» (iOS, Keyla 3 Dic 2026): se lee siempre.
+                // Si falla (poca señal), se queda lo que ya se mostraba.
+                runCatching { services.place.visitInfo(spotId).info }.getOrNull()?.let { touristVisit = it }
             }
             launch {
                 ownerUrls = runCatching { services.business.ownerPhotos(spotId).photos }.getOrNull()
@@ -163,7 +165,8 @@ fun BusinessPageScreen(card: ApiPlaceCard, onClose: () -> Unit, onEdit: (ApiPlac
     val scroll = rememberScrollState()
     val goneAt = with(LocalDensity.current) { (DetailGalleryHeight - 140.dp).toPx() }
     val photoGone by remember { derivedStateOf { scroll.value > goneAt } }
-    val showsBar = (linked && !isOwner) || isOwner
+    // Barra «Escribir» quitada para viajeros (iOS, Keyla 3 Dic 2026); el dueño mantiene «Editar».
+    val showsBar = isOwner
     val chat = {
         PlaceNav.openChat(BusinessChatTarget(
             title = card.name, spotId = spotId,
@@ -337,11 +340,17 @@ internal fun BusinessPageBody(
         if (ownerUrls.isNotEmpty()) InsidePhotos(spotId, ownerUrls, "Cómo es por dentro") { start -> onOpenPhotos(ownerUrls, start, "inside|$spotId") }
         info?.hours?.takeIf { it.size == 7 }?.let { HoursSection(it) }
         info?.let { VisitSection(card, it) }
-        if (BusinessPageLogic.hasLocation(card) && !TouristPlaceLogic.isTourist(card)) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlaceSectionTitle("Ubicación")
-                PlaceLocationCard(card)
-            }
+        // «Ubicación» quitada (iOS, Keyla 3 Dic 2026); en su lugar «Cómo llegar» para cualquier
+        // negocio: los pasos del dueño o, sin pasos, solo el último paso con el mapa pequeño.
+        // La señal solo se muestra en un Lugar turístico.
+        if (BusinessPageLogic.hasLocation(card)) {
+            val name = BusinessPageLogic.readableName(card.name)
+            val visit = (touristVisit ?: VisitInfo.Empty).withoutSignal
+            TouristHowToGet(
+                visit, name, reference = info?.reference, mapCard = card,
+                onMap = { PlaceNav.open(PlaceNav.Screen.FocusMap(card)) },
+                onTransport = { PlaceNav.open(PlaceNav.Screen.Transport(PlaceNav.TransportRoute(name, transportPlaces, visit))) },
+            )
         }
         community()
     }

@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +59,13 @@ object UploadStatus {
     }
 
     var phase by mutableStateOf<Phase>(Phase.Hidden); private set
+
+    /**
+     * Sube cada vez que termina una subida o se publica algo nuevo (iOS uploadsFinished +
+     * journeyPublished, 4 Dic 2026): Comunidad lo observa y recarga «Recientes» en silencio,
+     * porque antes la publicación nueva no aparecía hasta volver a abrir la app.
+     */
+    var contentVersion by mutableIntStateOf(0); private set
     private var retry: (suspend () -> Unit)? = null
     private var total = 0
     private var hideJob: Job? = null
@@ -75,8 +83,15 @@ object UploadStatus {
     fun finished() {
         if (phase !is Phase.Uploading) return
         phase = Phase.Done
+        contentVersion++
         hideJob?.cancel()
         hideJob = scope.launch { delay(3_000); phase = Phase.Hidden }
+    }
+
+    /** Una publicación quedó lista: avisa «listo» si se mostraba la subida y, con o sin
+     *  fotos que subir, avisa a Comunidad que hay algo nuevo. */
+    fun published() {
+        if (phase is Phase.Uploading) finished() else contentVersion++
     }
 
     fun failed(retry: suspend () -> Unit) {

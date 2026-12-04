@@ -84,6 +84,8 @@ fun ConexionesScreen(
     businessFarmId: String? = null,
     businessName: String? = null,
     onOpenTraveler: (id: String, name: String) -> Unit = { _, _ -> },
+    /** Sube al tocar Conexiones estando en Conexiones: recarga con el esqueleto (iOS, 4 Dic 2026). */
+    reselectToken: Int = 0,
     viewModel: ConexionesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -155,6 +157,7 @@ fun ConexionesScreen(
                 empty = { BusinessInboxEmpty(businessName ?: "tu negocio") },
                 reloadKey = inboxReload,
                 farmId = businessFarmId,
+                reselectToken = reselectToken,
             )
             // Villa Rica V1 sin buddies: el visitante ve sus conversaciones con
             // negocios (Keyla, 23 Nov 2026), igual que iOS.
@@ -162,12 +165,12 @@ fun ConexionesScreen(
                 onOpen = { t -> bizChat = t },
                 empty = { EmptyConnectionsState(onCreateTrip = onOpenTrips) },
                 reloadKey = inboxReload,
+                reselectToken = reselectToken,
             )
             // Spinner SOLO antes de la primera carga (después es silencioso)
+            // Esqueleto de la lista (iOS ChatListSkeleton, 3 Dic 2026).
             !state.hasLoadedOnce && state.connections.isEmpty() ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BuddyColor.Brand, strokeWidth = 2.5.dp)
-                }
+                com.buddy.app.core.designsystem.components.ChatListSkeleton()
             state.isEmpty -> EmptyConnectionsState(onCreateTrip = onOpenTrips)
             else -> ConnectionList(state, viewModel, onOpen = { openMatchId = it })
         }

@@ -69,6 +69,9 @@ internal fun BusinessPanel(
     onOpenHours: (FarmSpot) -> Unit,
     onEditEntry: () -> Unit,
     onEditTourist: () -> Unit,
+    businessName: String = "",
+    /** «Quitar negocio» al final del panel (iOS, Keyla 4 Dic 2026); null = sin el botón. */
+    onRemoveBusiness: (() -> Unit)? = null,
 ) {
     val main = s.categories?.main
     val items = P.checklist(
@@ -94,7 +97,38 @@ internal fun BusinessPanel(
         PanelRows(s, isLinked, onOpenSection, onOpenHours, onEditEntry, onEditTourist)
         PrivateContactCard(s.contact) { onOpenSection(BusinessSection.Contacto) }
         s.profileSaveError?.let { Text(it, fontSize = 14.sp, color = BuddyColor.ErrorRed) }
+        if (onRemoveBusiness != null) RemoveBusinessButton(businessName, s.removingBusiness, s.removeBusinessError, onRemoveBusiness)
     }
+}
+
+/**
+ * «Quitar negocio» (iOS BusinessProfileEditor, Keyla 4 Dic 2026): pide confirmación y quita el
+ * negocio de esta cuenta. El negocio sigue en Apartalo.
+ */
+@Composable
+private fun RemoveBusinessButton(name: String, removing: Boolean, error: String?, onRemove: () -> Unit) {
+    val confirm = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        error?.let { Text(it, fontSize = 14.sp, color = BuddyColor.ErrorRed, modifier = Modifier.testTag("removeBusinessError")) }
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = !removing) { confirm.value = true }.semantics { role = Role.Button }.testTag("removeBusiness"),
+            contentAlignment = Alignment.Center) {
+            Text("Quitar negocio", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                 color = BuddyColor.ErrorRed.copy(alpha = if (removing) 0.4f else 1f))
+        }
+    }
+    if (confirm.value) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm.value = false },
+        title = { Text("¿Quitar «${name.ifBlank { "este negocio" }}»?") },
+        text = { Text("Deja de verse en tu cuenta y ya no podrás administrarlo desde Buddy.") },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { confirm.value = false; onRemove() },
+                                                  modifier = Modifier.testTag("removeBusinessConfirm")) {
+                Text("Quitar negocio", color = BuddyColor.ErrorRed, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm.value = false }) { Text("Cancelar") } },
+    )
 }
 
 @Composable

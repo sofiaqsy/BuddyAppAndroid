@@ -273,8 +273,13 @@ data class ApiNearbySpot(
     /** "approved" | "pending". Las pendientes salen a propósito: son lugares que
      *  otro buddy ya propuso, y elegirlas evita duplicarlos. */
     val status: String? = null,
+    /** Solo /places/nearby lo manda. Sirve para no ofrecer plazas ni miradores al
+     *  dar de alta un negocio (iOS, Keyla 4 Dic 2026). */
+    val category: NearbyCategoryRef? = null,
 ) {
     val estaPendiente: Boolean get() = status == "pending"
+    val isPublicPlace: Boolean
+        get() = category?.name in com.buddy.app.features.home.inicio.InicioRowsViewModel.TOURIST_CATEGORIES
 
     /** "a 40 m" / "a 1,2 km" — la pista que necesita el buddy para saber en cuál
      *  de los locales cercanos está parado. Sin distancia cae al nombre del
@@ -286,6 +291,9 @@ data class ApiNearbySpot(
             else -> "a %.1f km".format(distanceMeters / 1000.0)
         }
 }
+
+@kotlinx.serialization.Serializable
+data class NearbyCategoryRef(val name: String? = null)
 
 @kotlinx.serialization.Serializable
 data class SpotCategoriesResponse(val categories: List<ApiSpotCategoryRef> = emptyList())

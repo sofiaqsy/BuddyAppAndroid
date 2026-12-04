@@ -61,9 +61,12 @@ class BusinessPageLogicTest {
         assertEquals("Cerrado" to "", L.statusParts("Cerrado"))
     }
 
-    @Test fun photos_ownerFirst_thenCard_elseTravelers() {
+    @Test fun photos_onlyOwner_elseCard_elseTravelers() {
         val visits = listOf(visit("v1", listOf("o1", "t1", "t1")), visit("v2", listOf("t2")))
-        assertEquals(listOf("o1", "cover", "c2"), L.heroPhotos(card, listOf("o1"), visits))
+        // Con fotos del negocio, arriba solo esas (iOS, Keyla 4 Dic 2026): ni la tarjeta ni viajeros.
+        assertEquals(listOf("o1", "o2"), L.heroPhotos(card, listOf("o1", "", "o2", "o1"), visits))
+        // Sin fotos del negocio: la portada de la tarjeta.
+        assertEquals(listOf("cover", "c2"), L.heroPhotos(card, emptyList(), visits))
         // Sin fotos del negocio ni de la tarjeta: las de viajeros, sin repetir.
         val bare = card.copy(coverUrl = null, coverUrls = null)
         assertEquals(listOf("o1", "t1", "t2"), L.heroPhotos(bare, emptyList(), visits))

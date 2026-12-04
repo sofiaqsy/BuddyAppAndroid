@@ -47,6 +47,16 @@ fun JoinBusinessScreen(code: String, onClose: () -> Unit) {
             val a = FincasAuth.join(ctx, code)
             when (a.status) {
                 "joined", "already_member" -> {
+                    // Unirse con el enlace es pedir el negocio a propósito: si la persona lo había
+                    // quitado con «Quitar negocio», vuelve (en Buddy y en el teléfono).
+                    a.businessName?.let { n ->
+                        runCatching {
+                            BusinessStore.restoreByName(ctx, n) { ids ->
+                                dagger.hilt.android.EntryPointAccessors.fromApplication(ctx.applicationContext, BusinessEntryPoint::class.java)
+                                    .businessApi().link(LinkBody(FincasAuth.validIdToken(ctx), restoreFarmIds = ids))
+                            }
+                        }
+                    }
                     BusinessStore.sync(ctx)
                     a.businessName?.let { n -> BusinessStore.activateByName(ctx, n) }
                     if (a.status == "joined") JoinPhase.Joined(a.businessName ?: "el negocio") else JoinPhase.Already

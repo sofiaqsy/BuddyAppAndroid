@@ -39,7 +39,13 @@ class AuthInterceptor @Inject constructor(
             runCatching { runBlocking { travelerRepo.get().refreshTokenIfExpiring() } }
         }
 
-        val token = store.tokenBlocking()
+        // Lecturas también (iOS, 4 Dic 2026): casi todo /v1 exige token. En el primer
+        // arranque Inicio pedía antes de que SessionViewModel creara el guest, recibía 401
+        // y mostraba «No pudimos cargar». El mutex de ensureSession deja un solo
+        // /travelers/init aunque lleguen varias lecturas a la vez.
+        val token = store.tokenBlocking().takeUnless { it.isNullOrEmpty() }
+            ?: if (isAuthPath) null
+               else runCatching { runBlocking { travelerRepo.get().ensureSession() } }.getOrNull()
         val request = if (token.isNullOrEmpty()) chain.request()
         else chain.request().newBuilder()
             .header("Authorization", "Bearer $token")

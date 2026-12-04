@@ -17,6 +17,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -160,6 +162,49 @@ class TouristBusinessGalleryTest {
         assertEquals(0, compose.onAllNodesWithText("Lugar privado", substring = true).fetchSemanticsNodes().size)
         compose.onAllNodesWithText("Sobre el negocio").onFirst().assertExists()
         assertTrue(top("Entrada") < top("Sobre el negocio"))
+    }
+
+    /** iOS 5f2a600 (Keyla 3-4 Dic 2026): todo negocio con ubicación muestra «Cómo llegar» (los
+     *  pasos del dueño con «Desde …» y su resumen) en lugar de «Ubicación»; la señal no sale. */
+    @Test fun plainBusiness_howToGet_insteadOfLocation() {
+        val owner = VisitInfo(startPoint = "Plaza de Villa Rica", hasSignal = false, steps = listOf(
+            VisitStep("Toma un mototaxi al puente", mode = "mototaxi", minutes = 10, cost = 5.0),
+            VisitStep("Sube por la escalera", mode = "a_pie", minutes = 5)))
+        compose.setContent {
+            Column(Modifier.fillMaxSize().background(BuddyColor.Lienzo).verticalScroll(rememberScrollState())
+                       .padding(horizontal = 20.dp, vertical = 20.dp).testTag("body"),
+                   verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                BusinessPageBody(card, open = null, info = info.copy(touristKind = null, entry = null), touristVisit = owner,
+                                 products = emptyList(), ownerUrls = emptyList(), visits = emptyList(), canUpload = false,
+                                 transportPlaces = transport, onOpenPhotos = { _, _, _ -> })
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("touristHowToGet").performScrollTo()
+        compose.onNodeWithText("Desde Plaza de Villa Rica").assertExists()
+        compose.onNodeWithText("Mototaxi · 10 min · S/ 5 aprox.").assertExists()
+        compose.onNodeWithText("A pie · 5 min").assertExists()
+        compose.onNodeWithText("A 200 m del puente colgante").assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("touristSignal").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("placeLocationCard").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("touristTransport").assertExists()
+        save("business-howtoget", compose.onNodeWithTag("body"))
+    }
+
+    /** Sin pasos del dueño: solo el último paso (el negocio, su referencia y el mapa pequeño). */
+    @Test fun plainBusiness_withoutSteps_showsOnlyTheLastStep() {
+        compose.setContent {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                BusinessPageBody(card, open = null, info = info.copy(touristKind = null), touristVisit = null,
+                                 products = emptyList(), ownerUrls = emptyList(), visits = emptyList(), canUpload = false,
+                                 transportPlaces = emptyList(), onOpenPhotos = { _, _, _ -> })
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("touristHowToGet").performScrollTo()
+        compose.onAllNodesWithText("Cómo llegar").onFirst().assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("howToGetStart").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("touristSmallMap").assertExists()
     }
 
     /** Nota verde: con un negocio de alrededor que cobra, lo dice y «Ver cuáles» baja a ellos. */

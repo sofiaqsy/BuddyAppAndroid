@@ -155,12 +155,19 @@ internal fun TouristHowToGet(
     mapCard: ApiPlaceCard? = null,
     onMap: () -> Unit = {},
     onTransport: (() -> Unit)? = null,
+    /** «Así lo verán» del editor del dueño muestra la tarjeta sin el título (iOS showsTitle). */
+    showsTitle: Boolean = true,
 ) {
     if (v.steps.isEmpty() && v.hasSignal == null && mapCard == null) return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        PlaceSectionTitle("Cómo llegar", eyebrow = eyebrow)
+        if (showsTitle) PlaceSectionTitle("Cómo llegar", eyebrow = eyebrow)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(16.dp)
                    .testTag("touristHowToGet")) {
+            // «Desde Plaza de Villa Rica» arriba de los pasos (iOS, 4 Dic 2026).
+            v.startPoint?.trim()?.takeIf { it.isNotEmpty() && v.steps.isNotEmpty() }?.let { start ->
+                Text("Desde $start", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.InkMuted,
+                     modifier = Modifier.padding(bottom = 10.dp).testTag("howToGetStart"))
+            }
             v.steps.forEachIndexed { i, s ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics(mergeDescendants = true) {},
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -173,7 +180,7 @@ internal fun TouristHowToGet(
                     }
                     Column(Modifier.weight(1f).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(s.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900)
-                        s.detail?.let { Text(it, fontSize = 13.sp, color = BuddyColor.InkMuted, lineHeight = 17.sp) }
+                        s.summary?.let { Text(it, fontSize = 13.sp, color = BuddyColor.InkMuted, lineHeight = 17.sp) }
                     }
                 }
             }

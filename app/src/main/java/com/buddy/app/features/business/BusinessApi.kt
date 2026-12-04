@@ -12,6 +12,14 @@ interface BusinessApi {
     @POST("integrations/fincas/link")
     suspend fun link(@Body body: LinkBody): LinkAnswer
 
+    /** Los negocios ya vinculados a esta cuenta en Buddy. */
+    @GET("integrations/fincas/links")
+    suspend fun links(): LinkAnswer
+
+    /** «Quitar negocio»: borra el vínculo de esta cuenta en Buddy; el negocio sigue en Apartalo. */
+    @retrofit2.http.DELETE("integrations/fincas/links/{farmId}")
+    suspend fun unlink(@Path("farmId") farmId: String): kotlinx.serialization.json.JsonObject
+
     @GET("integrations/fincas/farms/{farmId}/spots")
     suspend fun farmSpots(@Path("farmId") farmId: String): FarmSpots
 
@@ -70,6 +78,10 @@ interface BusinessApi {
     /** Negocio · Entrada (Keyla, 3 Dic 2026): precio al llegar, sin reserva. */
     @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/entry")
     suspend fun saveSpotEntry(@Path("spotId") spotId: String, @Body body: SpotEntryBody): kotlinx.serialization.json.JsonObject
+
+    /** Negocio · Ubicación → Cómo llegar (iOS 5f2a600): punto de partida y pasos, para cualquier negocio. */
+    @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/how-to-get")
+    suspend fun saveHowToGet(@Path("spotId") spotId: String, @Body body: HowToGetBody): kotlinx.serialization.json.JsonObject
 
     /** Negocio · Lugar turístico (Keyla, 3 Dic 2026): tipo y datos de la visita; no la entrada ni la descripción. */
     @retrofit2.http.PUT("integrations/fincas/spots/{spotId}/tourist")
@@ -223,7 +235,11 @@ object HoursSummary {
 @Serializable data class CategoryCatalog(val categories: List<CatalogCategory> = emptyList())
 @Serializable data class CatalogCategory(val id: String, val name: String, val icon: String? = null)
 
-@Serializable data class LinkBody(val firebaseToken: String)
+/**
+ * [restoreFarmIds]: negocios quitados con «Quitar negocio» que la persona vuelve a agregar a
+ * propósito. Sin él, buddy-core no vuelve a vincular un negocio quitado (Keyla, 4 Dic 2026).
+ */
+@Serializable data class LinkBody(val firebaseToken: String, val restoreFarmIds: List<String>? = null)
 @Serializable data class LinkAnswer(val links: List<LinkItem>? = null)
 @Serializable data class LinkItem(val farmId: String? = null, val name: String? = null)
 @Serializable data class FarmSpots(val spots: List<FarmSpot> = emptyList())

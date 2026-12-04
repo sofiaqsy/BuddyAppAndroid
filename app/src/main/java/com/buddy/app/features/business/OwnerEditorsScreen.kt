@@ -34,6 +34,9 @@ import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -91,6 +94,11 @@ import com.buddy.app.features.place.PlaceNav
 import com.buddy.app.features.place.PlaceServices
 import com.buddy.app.features.place.PrimaryPill
 import com.buddy.app.features.place.TouristBusinesses
+import com.buddy.app.features.place.TouristHowToGet
+import com.buddy.app.features.place.VisitInfo
+import com.buddy.app.features.place.VisitStep
+import com.buddy.app.core.data.model.ApiPlaceCard
+import com.buddy.app.features.business.HowToGetLogic as H
 import com.buddy.app.features.profile.dashed
 import com.buddy.app.features.home.inicio.pressable
 import kotlinx.coroutines.async
@@ -148,6 +156,9 @@ fun BusinessTouristScreen(route: PlaceNav.OwnerEditorRoute, onClose: () -> Unit)
         },
         onClose = onClose,
         onSaved = { route.onSaved(); onClose() },
+        onHowToGet = {
+            PlaceNav.open(PlaceNav.Screen.BusinessHowToGet(PlaceNav.HowToGetRoute(route.farmId, route.spotId, route.businessName)))
+        },
     )
 }
 
@@ -289,6 +300,278 @@ private fun RateRow(r: L.RateDraft, onChange: (L.RateDraft) -> Unit, onRemove: (
     }
 }
 
+// ── Cómo llegar (iOS BusinessHowToGetScreen y BusinessHowToGetStepScreen, 5f2a600) ──
+
+/** La fila que abre «Cómo llegar»: en el punto de la ubicación y en «Lugar turístico». */
+@Composable
+internal fun HowToGetLinkRow(subtitle: String, tag: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).pressable(onClick)
+            .semantics(mergeDescendants = true) { role = Role.Button }.padding(14.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Route, null, tint = BuddyColor.Verde900, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Cómo llegar", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+            Text(subtitle, fontSize = 12.sp, color = BuddyColor.InkMuted)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.InkMuted, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Lo que el editor lee del servidor: la referencia (último paso) y lo guardado. */
+internal data class HowToGetLoad(val reference: String?, val visit: VisitInfo?)
+
+/** Cómo llegar de una ubicación: lee y guarda en el servidor. */
+@Composable
+fun BusinessHowToGetScreen(route: PlaceNav.HowToGetRoute, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val api = remember { api(ctx) }
+    val mapCard = remember(route) {
+        if (route.lat != null && route.lng != null) ApiPlaceCard(id = route.spotId, name = route.businessName, lat = route.lat, lng = route.lng)
+        else null
+    }
+    BusinessHowToGetEditor(
+        businessName = route.businessName, mapCard = mapCard,
+        load = {
+            coroutineScope {
+                // La referencia es solo para el último paso: si falla, sigue sin ella. Lo guardado
+                // sí tiene que llegar: guardar encima de una lectura fallida borraría los pasos.
+                val info = async { runCatching { api.spotInfo(route.spotId) }.getOrNull() }
+                val visit = async { PlaceServices.get(ctx).place.visitInfo(route.spotId).info }
+                HowToGetLoad(info.await()?.reference, visit.await())
+            }
+        },
+        save = { start, steps -> api.saveHowToGet(route.spotId, H.body(route.farmId, start, steps)) },
+        openStep = { number, step, onSave ->
+            PlaceNav.open(PlaceNav.Screen.BusinessHowToGetStep(PlaceNav.HowToGetStepRoute(route.businessName, number, step, onSave)))
+        },
+        onClose = onClose,
+        onSaved = { route.onSaved(); onClose() },
+    )
+}
+
+/**
+ * «Cómo llegar» sin red: [load] trae lo guardado o falla; [save] guarda o falla; [openStep] abre la
+ * pantalla de un paso (número, paso o null si es nuevo, y dónde devolverlo).
+ */
+@Composable
+internal fun BusinessHowToGetEditor(
+    businessName: String,
+    mapCard: ApiPlaceCard?,
+    load: suspend () -> HowToGetLoad,
+    save: suspend (String?, List<VisitStep>) -> Unit,
+    openStep: (Int, VisitStep?, (VisitStep) -> Unit) -> Unit,
+    onClose: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var attempt by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var reference by remember { mutableStateOf<String?>(null) }
+    var start by remember { mutableStateOf<String?>(null) }
+    var steps by remember { mutableStateOf(emptyList<VisitStep>()) }
+    var savedStart by remember { mutableStateOf<String?>(null) }
+    var savedSteps by remember { mutableStateOf(emptyList<VisitStep>()) }
+    var customStart by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var writingStart by remember { mutableStateOf(false) }
+
+    // Una sola vez (y al reintentar): volver de «Paso» no vuelve a leer y no borra lo agregado.
+    LaunchedEffect(attempt) {
+        loading = true
+        runCatching { load() }
+            .onSuccess { l ->
+                loadFailed = false
+                reference = l.reference
+                savedSteps = l.visit?.steps.orEmpty(); savedStart = H.savedStart(l.visit)
+                customStart = H.customStart(savedStart)
+                steps = savedSteps; start = savedStart
+            }
+            .onFailure { loadFailed = true }
+        loading = false
+    }
+    val changed = start != savedStart || steps != savedSteps
+    val missing = H.missing(start, steps)
+    fun edit(i: Int) = openStep(i + 1, steps[i]) { st -> steps = steps.toMutableList().also { if (i in it.indices) it[i] = st } }
+
+    EditorScaffold(
+        businessName, "Cómo llegar", "businessHowToGet", onClose,
+        loading = loading, loadFailed = loadFailed, onRetry = { attempt++ },
+        saveEnabled = changed && missing == null && !saving && !loading && !loadFailed, saving = saving,
+        hint = if (changed) missing else null,
+        onSave = {
+            saving = true; error = null
+            val st = start; val list = steps
+            scope.launch {
+                runCatching { save(st, list) }
+                    .onSuccess {
+                        savedStart = st; savedSteps = list
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress); onSaved()
+                    }
+                    .onFailure { error = H.SaveError }
+                saving = false
+            }
+        },
+    ) {
+        Text("Explica a los viajeros cómo llegar, paso a paso. Es opcional: si tu negocio es fácil de encontrar, basta con tu ubicación.",
+             fontSize = 14.sp, lineHeight = 19.sp, color = BuddyColor.InkMuted)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Punto de partida", subtitle = "Desde dónde empieza la explicación.")
+            ChipFlow(Modifier.testTag("howToGetStarts")) {
+                (H.Starts + listOfNotNull(customStart)).forEach { st ->
+                    FilterPill(st, start == st, { start = if (start == st) null else st }, outlined = true)
+                }
+                FilterPill("+ Otro", false, { writingStart = true }, outlined = true)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Pasos")
+            steps.forEachIndexed { i, st ->
+                HowToGetStepRow(i, st, isFirst = i == 0, isLast = i == steps.lastIndex,
+                    onEdit = { edit(i) },
+                    onUp = { steps = H.swap(steps, i, i - 1) },
+                    onDown = { steps = H.swap(steps, i, i + 1) },
+                    onRemove = { steps = steps.filterIndexed { j, _ -> j != i } })
+            }
+            if (steps.size < H.MaxSteps) DashedAddButton("Agregar paso", Modifier.testTag("howToGetAddStep")) {
+                openStep(steps.size + 1, null) { st -> if (steps.size < H.MaxSteps) steps = steps + st }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("Último paso", subtitle = "Lo armamos con tu ubicación y referencia.")
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 12.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFC8642F)), contentAlignment = Alignment.Center) {
+                    com.buddy.app.core.designsystem.components.LocationPin(height = 13.dp, color = Color.White)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(businessName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+                    Text(reference?.trim()?.takeIf { it.isNotEmpty() } ?: "Sin referencia todavía", fontSize = 12.sp, color = BuddyColor.InkMuted)
+                }
+            }
+        }
+        EditorNote("El aviso de señal y lo que deben llevar se configuran en «Lugar turístico», solo si lo tienes activado.")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PreviewEyebrow()
+            Text("En tu ficha, sección «Cómo llegar», con el mapa pequeño.", fontSize = 12.sp, color = BuddyColor.InkMuted)
+            // La misma tarjeta que ve el viajero, sin tocar nada.
+            Box(Modifier.testTag("howToGetPreview")) {
+                TouristHowToGet(VisitInfo.Empty.copy(startPoint = start, steps = steps), businessName,
+                                reference = reference, mapCard = mapCard, showsTitle = false)
+                Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } })
+            }
+        }
+        error?.let { Text(it, fontSize = 13.sp, color = BuddyColor.ErrorRed) }
+    }
+    if (writingStart) TextPrompt("Punto de partida", "Por ejemplo: Mercado municipal", onDismiss = { writingStart = false },
+                                 maxLength = H.MaxStart) { t ->
+        H.otherStart(t)?.let { st ->
+            if (st !in H.Starts) customStart = st
+            start = st
+        }
+    }
+}
+
+/** Un paso en la lista: número, qué hace, su resumen y «⋯» (Editar, Subir, Bajar, Eliminar paso). */
+@Composable
+private fun HowToGetStepRow(i: Int, st: VisitStep, isFirst: Boolean, isLast: Boolean,
+                            onEdit: () -> Unit, onUp: () -> Unit, onDown: () -> Unit, onRemove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("howToGetStep"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(BuddyColor.Verde900), contentAlignment = Alignment.Center) {
+            Text("${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(st.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
+            st.summary?.let { Text(it, fontSize = 12.sp, color = BuddyColor.InkMuted) }
+        }
+        Box {
+            MoreButton("Opciones del paso ${i + 1}") { menu = true }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; onEdit() })
+                if (!isFirst) DropdownMenuItem(text = { Text("Subir") }, onClick = { menu = false; onUp() })
+                if (!isLast) DropdownMenuItem(text = { Text("Bajar") }, onClick = { menu = false; onDown() })
+                DropdownMenuItem(text = { Text("Eliminar paso", color = BuddyColor.ErrorRed) }, onClick = { menu = false; onRemove() })
+            }
+        }
+    }
+}
+
+/** «Paso N»: qué hace el viajero, cómo, tiempo y costo opcional. Pantalla completa (good-design-rules). */
+@Composable
+fun HowToGetStepScreen(route: PlaceNav.HowToGetStepRoute, onClose: () -> Unit) {
+    HowToGetStepEditor(route.businessName, route.number, route.step, onSave = { route.onSave(it); onClose() }, onClose = onClose)
+}
+
+@Composable
+internal fun HowToGetStepEditor(businessName: String, number: Int, step: VisitStep?, onSave: (VisitStep) -> Unit, onClose: () -> Unit) {
+    var what by remember { mutableStateOf(step?.title.orEmpty()) }
+    var mode by remember { mutableStateOf(step?.mode) }
+    var minutes by remember { mutableStateOf(step?.minutes?.toString().orEmpty()) }
+    var cost by remember { mutableStateOf(H.costText(step?.cost)) }
+    val missing = H.stepMissing(what, minutes, cost)
+    BusinessScreenFrame(businessName, "Paso $number", "howToGetStepScreen", onClose, bottomBar = {
+        DetailBottomBar {
+            // Recién abierto un paso nuevo no se regaña: el aviso sale al empezar a escribir.
+            if (missing != null && !(what.isEmpty() && step == null)) {
+                Text(missing, fontSize = 12.sp, color = BuddyColor.InkMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+            PrimaryPill(if (step == null) "Agregar paso" else "Guardar paso", Modifier.fillMaxWidth().testTag("stepSave"),
+                        enabled = missing == null, onClick = { onSave(H.step(what, mode, minutes, cost)) })
+        }
+    }) {
+        FieldLabel("¿Qué hace el viajero?") {
+            PlainField(what, { what = it.take(H.MaxTitle) }, "Ej.: cruza el puente y sube 50 m",
+                       TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900),
+                       StepBox(Modifier.fillMaxWidth()).semantics { contentDescription = "Qué hace el viajero" }.testTag("stepWhat"),
+                       singleLine = false)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionTitle("¿Cómo?")
+            ChipFlow(Modifier.testTag("stepModes")) {
+                VisitStep.Modes.forEach { (key, label) -> FilterPill(label, mode == key, { mode = if (mode == key) null else key }, outlined = true) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                FieldLabel("Tiempo") {
+                    Row(StepBox(Modifier.fillMaxWidth()), verticalAlignment = Alignment.CenterVertically) {
+                        PlainField(minutes, { v -> minutes = v.filter { it.isDigit() }.take(3) }, "0",
+                                   TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900),
+                                   Modifier.weight(1f).semantics { contentDescription = "Minutos" }.testTag("stepMinutes"),
+                                   keyboard = KeyboardType.Number)
+                        Text("min", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.InkMuted)
+                    }
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                FieldLabel("Costo (opcional)") {
+                    Row(StepBox(Modifier.fillMaxWidth()), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("S/", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.InkMuted)
+                        PlainField(cost, { v -> cost = v.filter { it.isDigit() || it == '.' || it == ',' }.take(7) }, "—",
+                                   TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900),
+                                   Modifier.weight(1f).semantics { contentDescription = "Costo en soles" }.testTag("stepCost"),
+                                   keyboard = KeyboardType.Decimal)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** La caja blanca de los campos del paso (iOS field: 48 de alto, radio 16, borde). */
+private fun StepBox(modifier: Modifier): Modifier =
+    modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
+        .border(1.dp, BuddyColor.BordeChip, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
+
 // ── Lugar turístico ───────────────────────────────────────────────────────
 
 /** Lo guardado del lugar turístico y la entrada (solo para «Así lo verán»). */
@@ -301,6 +584,8 @@ internal fun BusinessTouristEditor(
     save: suspend (L.TouristDraft) -> Unit,
     onClose: () -> Unit,
     onSaved: (String?) -> Unit,
+    /** «Cómo llegar» se edita en Ubicación, para cualquier negocio (iOS 5f2a600). */
+    onHowToGet: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -382,6 +667,7 @@ internal fun BusinessTouristEditor(
                     Toggleable(listOf("si" to "Sí", "no" to "No"), sel, "touristSignal") { v -> d = d.copy(hasSignal = v?.let { it == "si" }) }
                 }
             }
+            onHowToGet?.let { HowToGetLinkRow("Se edita en Ubicación, para cualquier negocio.", "touristHowToGetLink", it) }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionTitle("Qué llevar", optional = true)
                 ChipFlow {
@@ -666,13 +952,13 @@ private fun PlainField(
 
 /** El «Escribir otro» de iOS (alerta con un campo). */
 @Composable
-private fun TextPrompt(title: String, placeholder: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+private fun TextPrompt(title: String, placeholder: String, onDismiss: () -> Unit, maxLength: Int = 40, onAdd: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(text, { text = it.take(40) }, singleLine = true, placeholder = { Text(placeholder) },
+            OutlinedTextField(text, { text = it.take(maxLength) }, singleLine = true, placeholder = { Text(placeholder) },
                               modifier = Modifier.fillMaxWidth().testTag("promptField"))
         },
         confirmButton = { TextButton(onClick = { onAdd(text); onDismiss() }, enabled = text.isNotBlank()) { Text("Agregar") } },

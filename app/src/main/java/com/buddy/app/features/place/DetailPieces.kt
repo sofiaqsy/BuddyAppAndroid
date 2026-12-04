@@ -1,6 +1,11 @@
 package com.buddy.app.features.place
 
+import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,8 +58,24 @@ internal val GalleryGray = Color(0xFFEDEDEA)
 internal val DetailGalleryHeight = 430.dp
 
 /**
+ * Fondo de la foto entera en las fichas (iOS BlurredPhotoFill, Keyla 4 Dic 2026, «relleno
+ * desenfocado»): la misma foto, agrandada y desenfocada, llena el espacio que la foto entera deja
+ * libre. Android 11 o anterior no desenfoca: ahí queda el gris de siempre.
+ */
+@Composable
+internal fun BlurredPhotoFill(url: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().clipToBounds().background(GalleryGray).clearAndSetSemantics {}) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop,
+                       modifier = Modifier.fillMaxSize().blur(26.dp, BlurredEdgeTreatment.Rectangle))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.12f)))
+        }
+    }
+}
+
+/**
  * Galería grande de la ficha del negocio y del detalle de producto (iOS, 2 Dic 2026):
- * cada foto entera, con sus proporciones reales, sobre el gris; abajo «2 / 5».
+ * cada foto entera, con sus proporciones reales, sobre la misma foto desenfocada; abajo «2 / 5».
  */
 @Composable
 internal fun DetailGallery(
@@ -72,11 +93,14 @@ internal fun DetailGallery(
             Box(Modifier.fillMaxSize().background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) { placeholder() }
         } else {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { i ->
-                Box(Modifier.fillMaxSize().padding(top = 54.dp)
-                        .pressable { onOpen(i) }
-                        .semantics { contentDescription = "Foto ${i + 1} de ${photos.size}" }) {
-                    AsyncImage(model = photos[i], contentDescription = null, contentScale = ContentScale.Fit,
-                               modifier = Modifier.fillMaxSize().photoSource("$sourcePrefix|$i"))
+                Box(Modifier.fillMaxSize()) {
+                    BlurredPhotoFill(photos[i])
+                    Box(Modifier.fillMaxSize().padding(top = 54.dp)
+                            .pressable { onOpen(i) }
+                            .semantics { contentDescription = "Foto ${i + 1} de ${photos.size}" }) {
+                        AsyncImage(model = photos[i], contentDescription = null, contentScale = ContentScale.Fit,
+                                   modifier = Modifier.fillMaxSize().photoSource("$sourcePrefix|$i"))
+                    }
                 }
             }
             if (photos.size > 1) {

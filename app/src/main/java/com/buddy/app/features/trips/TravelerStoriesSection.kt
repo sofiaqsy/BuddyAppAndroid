@@ -32,7 +32,9 @@ import com.buddy.app.core.location.LocationProvider
 import com.buddy.app.features.home.PublishedTripCard
 import com.buddy.app.features.home.data.HomeApi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.buddy.app.features.community.CommunityLogic
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +60,11 @@ class TravelerStoriesViewModel @Inject constructor(
         val isLoading: Boolean = true,
         val isLoadingMore: Boolean = false,
         val failed: Boolean = false,
+        /** Recarga en silencio tras publicar: lo ya visto sigue en pantalla y arriba
+         *  aparece «Actualizando…» (iOS, Keyla 4 Dic 2026: «Recientes» no se actualizaba). */
+        val isRefreshing: Boolean = false,
+        /** Segundo toque en Comunidad: el esqueleto se ve mientras recarga (iOS, Keyla 4 Dic 2026). */
+        val showSkeleton: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -74,27 +81,81 @@ class TravelerStoriesViewModel @Inject constructor(
      *  sección vacía en silencio. */
     fun load() {
         if (_state.value.stories.isEmpty()) _state.update { it.copy(isLoading = true) }
-        viewModelScope.launch {
-            repeat(2) { attempt ->
-                try {
-                    val loc = location()
-                    val page = api.feedStories(limit = 10, lat = loc?.lat, lng = loc?.lng)
-                    seenIds.clear(); seenIds += page.items.map { it.id }
-                    cursor = page.nextCursor
-                    hasMore = page.hasMore && page.nextCursor != null
-                    _state.update { State(stories = page.items, isLoading = false) }
-                    // Comunidad agrupa por destino: dos páginas más dan filas
-                    // llenas (igual que iOS TravelerStoriesSection.load).
-                    repeat(2) { if (hasMore) fetchMore() }
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "intento ${attempt + 1} falló", e)
-                    if (attempt == 0) delay(800)
-                }
+        viewModelScope.launch { firstPage() }
+    }
+
+    private suspend fun firstPage() {
+        repeat(2) { attempt ->
+            try {
+                val loc = location()
+                val page = api.feedStories(limit = 10, lat = loc?.lat, lng = loc?.lng)
+                seenIds.clear(); seenIds += page.items.map { it.id }
+                cursor = page.nextCursor
+                hasMore = page.hasMore && page.nextCursor != null
+                _state.update { it.copy(stories = page.items, isLoading = false, isLoadingMore = false, failed = false) }
+                // Comunidad agrupa por destino: dos páginas más dan filas
+                // llenas (igual que iOS TravelerStoriesSection.load).
+                repeat(2) { if (hasMore) fetchMore() }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "intento ${attempt + 1} falló", e)
+                if (attempt == 0) delay(800)
             }
-            _state.update { it.copy(isLoading = false, failed = it.stories.isEmpty()) }
+        }
+        _state.update { it.copy(isLoading = false, failed = it.stories.isEmpty()) }
+    }
+
+    private var seenContentVersion: Int? = null
+    private var refreshJob: Job? = null
+    private var refreshAgain = false
+
+    /**
+     * Comunidad pasa [com.buddy.app.core.designsystem.components.UploadStatus.contentVersion]
+     * cada vez que cambia: si terminó una subida o se publicó algo desde la última vez,
+     * recarga en silencio (iOS onReceive journeyPublished/uploadsFinished). La primera vez
+     * solo la anota: un ViewModel nuevo ya carga todo con [load].
+     */
+    fun onContentVersion(version: Int) {
+        val before = seenContentVersion
+        seenContentVersion = version
+        if (CommunityLogic.contentChanged(before, version)) refresh()
+    }
+
+    /** Recarga sin vaciar la pantalla. Sin nada en pantalla es una carga normal. */
+    fun refresh() {
+        if (_state.value.stories.isEmpty()) { load(); return }
+        // Si ya se está recargando, se repite al terminar para no perder lo último.
+        if (refreshJob?.isActive == true) { refreshAgain = true; return }
+        refreshJob = viewModelScope.launch {
+            _state.update { it.copy(isRefreshing = true) }
+            try {
+                do {
+                    refreshAgain = false
+                    firstPage()
+                } while (refreshAgain)
+            } finally {
+                _state.update { it.copy(isRefreshing = false) }
+            }
+        }
+    }
+
+    private var skeletonJob: Job? = null
+
+    /**
+     * Segundo toque en Comunidad (iOS skeletonToken, Keyla 4 Dic 2026): recarga la primera
+     * página mostrando el esqueleto al menos 0,6 s. Si falla, vuelve lo que ya se veía.
+     */
+    fun reloadShowingSkeleton() {
+        if (skeletonJob?.isActive == true) return
+        skeletonJob = viewModelScope.launch {
+            _state.update { it.copy(showSkeleton = true) }
+            try {
+                com.buddy.app.core.designsystem.components.TabReload.atLeast { firstPage() }
+            } finally {
+                _state.update { it.copy(showSkeleton = false) }
+            }
         }
     }
 

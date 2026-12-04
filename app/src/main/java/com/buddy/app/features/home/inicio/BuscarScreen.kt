@@ -67,6 +67,9 @@ import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyIconName
 import com.buddy.app.core.designsystem.BuddyType
 import com.buddy.app.core.designsystem.components.BuddyIcon
+import com.buddy.app.core.designsystem.components.BackHitArea
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 /**
  * Buscar (iOS BuscarView, Keyla 1 Dic 2026): pantalla completa que se abre al tocar el
@@ -112,10 +115,15 @@ fun BuscarScreen(
         // Encabezado: volver, campo con borde verde, borrar y lupa.
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable { keyboard?.hide(); onClose() }
-                    .semantics { role = Role.Button; contentDescription = "Volver" },
-                contentAlignment = Alignment.Center) {
-                BuddyIcon(BuddyIconName.Atras, size = 22.dp, duotone = false)
+            // Zona de toque más grande y vibración suave, como el botón volver de iOS (4 Dic 2026).
+            val haptic = LocalHapticFeedback.current
+            BackHitArea {
+                Box(Modifier.size(44.dp).clip(CircleShape)
+                        .clickable { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); keyboard?.hide(); onClose() }
+                        .semantics { role = Role.Button; contentDescription = "Volver" },
+                    contentAlignment = Alignment.Center) {
+                    BuddyIcon(BuddyIconName.Atras, size = 22.dp, duotone = false)
+                }
             }
             Row(
                 Modifier.weight(1f).height(46.dp).background(Color.White, CircleShape)

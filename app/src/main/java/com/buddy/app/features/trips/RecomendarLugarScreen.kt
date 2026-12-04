@@ -149,12 +149,19 @@ fun RecomendarLugarScreen(
     Column(Modifier.fillMaxSize().background(BuddyColor.Lienzo).statusBarsPadding().imePadding().testTag("recomendarScreen")) {
         // Cerrar o volver + las 3 barras.
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).pressable { if (step == 1) onClose() else step-- }
-                    .semantics { contentDescription = if (step == 1) "Cancelar" else "Volver"; role = Role.Button },
-                contentAlignment = Alignment.Center) {
-                Box(Modifier.size(44.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(if (step == 1) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack, null,
-                         tint = BuddyColor.Verde900, modifier = Modifier.size(20.dp))
+            // Zona de toque más grande y vibración suave, como el botón volver de iOS (4 Dic 2026).
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            com.buddy.app.core.designsystem.components.BackHitArea {
+                Box(Modifier.size(48.dp).pressable {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            if (step == 1) onClose() else step--
+                        }
+                        .semantics { contentDescription = if (step == 1) "Cancelar" else "Volver"; role = Role.Button },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(44.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(if (step == 1) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack, null,
+                             tint = BuddyColor.Verde900, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))

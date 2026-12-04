@@ -56,6 +56,26 @@ class CommunityJourneysTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("publicationScreen").fetchSemanticsNodes().isEmpty() }
     }
 
+    /** iOS a6f6907 (4 Dic 2026): al terminar una subida o publicar, «Recientes» se recarga en
+     *  silencio: arriba aparece «Actualizando…» y las tarjetas siguen en pantalla. Solo lectura:
+     *  se envía la señal de «publicado», no se publica nada. */
+    @Test fun comunidad_reloadsQuietlyAfterPublishing() {
+        tapTab("Comunidad")
+        rule.waitUntil(25_000) { rule.onAllNodesWithTag("storyCard").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithTag("communityRefreshing").fetchSemanticsNodes().isEmpty())
+
+        rule.runOnUiThread { com.buddy.app.core.designsystem.components.UploadStatus.published() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("communityRefreshing").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("Actualizando…").onFirst().assertExists()
+        assertTrue("las tarjetas siguen mientras se recarga",
+            rule.onAllNodesWithTag("storyCard").fetchSemanticsNodes().isNotEmpty())
+
+        rule.waitUntil(30_000) { rule.onAllNodesWithTag("communityRefreshing").fetchSemanticsNodes().isEmpty() }
+        rule.onAllNodesWithText("Recientes").onFirst().assertExists()
+        assertTrue(rule.onAllNodesWithTag("storyCard").fetchSemanticsNodes().isNotEmpty())
+    }
+
     /** «Ver todos» de una ciudad abre su página; cada foto abre la misma Publicación. */
     @Test fun comunidad_cityPage_opensPublication() {
         tapTab("Comunidad")

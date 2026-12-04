@@ -113,10 +113,16 @@ object BusinessPageLogic {
         return out
     }
 
-    /** Fotos del negocio primero, luego las de la tarjeta; sin ninguna, las de viajeros. */
+    /**
+     * Arriba solo las fotos del negocio (iOS, Keyla 4 Dic 2026): las de viajeros van en su
+     * sección, y así el panel («1 de 3 fotos») coincide con lo que ve el visitante. Sin fotos
+     * del negocio, la portada de la tarjeta; sin ninguna, las de viajeros para no dejarla vacía.
+     */
     fun heroPhotos(card: ApiPlaceCard, ownerUrls: List<String>, visits: List<ApiGalleryVisit>): List<String> {
+        val own = ownerUrls.filter { it.isNotEmpty() }.distinct()
+        if (own.isNotEmpty()) return own
         val out = mutableListOf<String>()
-        for (u in ownerUrls + listOfNotNull(card.coverUrl) + card.coverUrls.orEmpty()) if (u.isNotEmpty() && u !in out) out.add(u)
+        for (u in listOfNotNull(card.coverUrl) + card.coverUrls.orEmpty()) if (u.isNotEmpty() && u !in out) out.add(u)
         return out.ifEmpty { travelerPhotos(visits, ownerUrls) }
     }
 

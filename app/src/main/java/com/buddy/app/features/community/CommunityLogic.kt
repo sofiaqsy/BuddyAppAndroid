@@ -130,6 +130,18 @@ object CommunityLogic {
             else -> dayMonthYear.format(date)
         }
     }
+
+    /** ¿Hubo una subida o publicación nueva desde la última versión vista? La primera vez
+     *  ([seen] null) solo se anota: quien acaba de abrir Comunidad ya carga todo. */
+    fun contentChanged(seen: Int?, version: Int): Boolean = seen != null && version != seen
+
+    /**
+     * Texto de error al guardar o enviar (iOS, 4 Dic 2026): «Revisa tu conexión» solo cuando
+     * de verdad falló la red (Retrofit lanza IOException, iOS URLError). Si el servidor
+     * respondió con un error, culpar a la conexión confunde: «Intenta de nuevo».
+     */
+    fun failureText(prefix: String, error: Throwable): String =
+        if (error is java.io.IOException) "$prefix Revisa tu conexión." else "$prefix Intenta de nuevo."
 }
 
 /**

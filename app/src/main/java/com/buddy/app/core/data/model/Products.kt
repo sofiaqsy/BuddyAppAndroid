@@ -31,7 +31,9 @@ data class FincasProduct(
             // Servicio: "por noche" (sin el 1) (Keyla, 29 Nov 2026).
             unit?.takeIf { it.startsWith("por ") && (packSize == null || packSize == 1.0) }?.let { return it }
             val size = packSize?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: ""
-            return listOf(size, unit.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
+            // "12 unidades", no "12 unidad" (iOS, 4 Dic 2026).
+            val u = if (unit == "unidad" && (packSize ?: 1.0) != 1.0) "unidades" else unit.orEmpty()
+            return listOf(size, u).filter { it.isNotEmpty() }.joinToString(" ")
         }
         val shown: Boolean get() = visible != false
         val ownPhoto: String? get() = (photos?.firstOrNull()?.url ?: photoUrl)?.takeIf { it.isNotEmpty() }
