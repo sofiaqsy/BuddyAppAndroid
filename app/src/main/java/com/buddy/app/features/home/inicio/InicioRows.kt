@@ -128,6 +128,8 @@ fun InicioRows(
     @Suppress("UNUSED_PARAMETER") userLng: Double? = null,
     /** La píldora de ubicación sin ubicación: pedir el permiso (iOS tapLocationPill). */
     onRequestLocation: () -> Unit = {},
+    /** «Tu destino»: true = la ciudad del usuario, false = Villa Rica (iOS, 2 Dic 2026). */
+    onPickDestination: (Boolean) -> Unit = {},
     viewModel: InicioRowsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
@@ -135,31 +137,49 @@ fun InicioRows(
     androidx.compose.runtime.LaunchedEffect(cards.isNotEmpty()) {
         if (cards.isNotEmpty()) com.buddy.app.core.perf.PerfLog.sinceStartOnce("inicio-con-lugares")
     }
+    val fix = LocalRealFix.current
+    // «Tu destino» (iOS, 2 Dic 2026): lejos de Villa Rica se puede elegir la ciudad donde está
+    // el usuario; entonces todo se mide desde él y solo salen los lugares de allí.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(fix, userInVillaRica) {
+        if (fix != null && !userInVillaRica) UserCityResolver.resolve(ctx, fix.first, fix.second)
+    }
+    val myCity = UserCityResolver.city
+    val showingMyCity = HomeOriginChoice.useMyCity && fix != null && !userInVillaRica
+    val centeredOnUser = userInVillaRica || showingMyCity
+    val shownCards = remember(cards, showingMyCity, fix) {
+        if (showingMyCity && fix != null) InicioRowsLogic.measuredFrom(fix.first, fix.second, cards) else cards
+    }
+    val local = remember(shownCards, showingMyCity) { InicioRowsLogic.local(shownCards, onlyHere = showingMyCity) }
+
     // Sin ubicación no hay destino resuelto: se usa el de la mayoría de los lugares (Villa Rica).
-    val destinoMayoria = remember(cards) {
-        cards.mapNotNull { it.destinationId }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+    // En su ciudad, el de la mayoría de los lugares de allí (iOS touristDestinationId).
+    val destinoMayoria = remember(cards, local, showingMyCity) {
+        (if (showingMyCity) local else cards).mapNotNull { it.destinationId }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
     }
     // Un destino sin lugares en la lista (p. ej. el de un trip viejo) no sirve de portada.
-    val destinoConLugares = destinationId?.takeIf { id -> cards.isEmpty() || cards.any { it.destinationId == id } }
+    val destinoConLugares = destinationId?.takeIf { id -> !showingMyCity && (cards.isEmpty() || cards.any { it.destinationId == id }) }
     val destino = destinoConLugares ?: destinoMayoria
     androidx.compose.runtime.LaunchedEffect(destino) { viewModel.loadHero(destino); viewModel.loadTouristPlaces(destino) }
-
-    val local = remember(cards) { InicioRowsLogic.local(cards) }
+    // En su ciudad no se mezclan los lugares turísticos de Villa Rica.
+    val tourist = remember(ui.touristPlaces, showingMyCity, destino) {
+        if (showingMyCity) ui.touristPlaces.filter { destino != null && it.destinationId == destino } else ui.touristPlaces
+    }
     val nearby = remember(local) { InicioRowsLogic.nearby(local) }
     // Productos de la zona; tocar Inicio otra vez (reselectToken) los vuelve a pedir.
     androidx.compose.runtime.LaunchedEffect(reselectToken) { if (reselectToken > 0) viewModel.reshuffle() }
     androidx.compose.runtime.LaunchedEffect(local.take(20).map { it.id }, ui.reshuffleToken) {
         viewModel.loadLocalProducts(local)
     }
-    val allPlaces = remember(ui.touristPlaces, local) { InicioRowsLogic.allPlaces(ui.touristPlaces, local) }
-    val shortcuts = remember(ui.touristPlaces, local) { InicioRowsLogic.shortcutItems(ui.touristPlaces, local) }
+    val allPlaces = remember(tourist, local) { InicioRowsLogic.allPlaces(tourist, local) }
+    val shortcuts = remember(tourist, local) { InicioRowsLogic.shortcutItems(tourist, local) }
     val openListado: (String?) -> Unit = { InicioNav.openListado(it, local, allPlaces) }
     // Producto o servicio: su detalle, el mismo de Buscar y de la ficha del negocio (iOS, 2 Dic 2026).
     val openTile: (InicioRowsViewModel.LocalProductTile) -> Unit = { t ->
         com.buddy.app.features.place.PlaceNav.openProduct(t.card, t.product, t.pres?.id)
     }
     val openSearch = {
-        InicioNav.openBuscar(InicioNav.BuscarRoute(shortcuts, ui.touristPlaces, local,
+        InicioNav.openBuscar(InicioNav.BuscarRoute(shortcuts, tourist, local,
                                                    ui.localProducts + ui.localServices, allPlaces))
     }
     var serviceFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,16 +191,18 @@ fun InicioRows(
     val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 200.dp.roundToPx() }
     val heroGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > gonePx } }
     androidx.compose.runtime.LaunchedEffect(heroGone) { InicioChrome.headerVisible = !heroGone }
-    val fix = LocalRealFix.current
-    val headerName = (if (destinoConLugares != null) placeName else null) ?: ui.hero?.name ?: "Villa Rica"
+    val headerName = if (showingMyCity) myCity ?: "Tu ubicación"
+                     else (if (destinoConLugares != null) placeName else null) ?: ui.hero?.name ?: "Villa Rica"
 
     Box(modifier.fillMaxSize().background(BuddyColor.Canvas)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("inicioList")) {
             item(key = "hero") {
-                HomeHeader(topInset, headerName, ui.hero?.slogan,
-                           InicioRowsLogic.locationLabel(fix != null, userInVillaRica, null),
+                HomeHeader(topInset, headerName, if (showingMyCity) null else ui.hero?.slogan,
+                           InicioRowsLogic.locationLabel(fix != null, userInVillaRica, myCity),
                            onTapLocation = { if (fix == null) onRequestLocation() },
-                           onOpenSearch = openSearch)
+                           onOpenSearch = openSearch,
+                           destinationOptions = InicioRowsLogic.destinationOptions(fix != null, userInVillaRica, myCity, HomeOriginChoice.useMyCity),
+                           onPickDestination = { onPickDestination(it == InicioRowsLogic.MY_CITY_OPTION) })
             }
             locationPrompt?.let { p -> item(key = "prompt") { Box(Modifier.padding(start = Edge, end = Edge, top = 24.dp)) { p() } } }
             activeBuddyName?.let { n -> item(key = "buddy") { Box(Modifier.padding(top = 24.dp)) { BuddyRow(n, activeBuddyHasUnread, onOpenBuddyChat) } } }
@@ -190,12 +212,12 @@ fun InicioRows(
                 if (shortcuts.isNotEmpty()) item(key = "shortcuts") {
                     Box(Modifier.padding(top = 24.dp)) { CategoryShortcutRow(shortcuts) { openListado(it) } }
                 }
-                if (ui.touristPlaces.isNotEmpty()) item(key = "tourist") {
+                if (tourist.isNotEmpty()) item(key = "tourist") {
                     Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         HomeSectionHeader("Visita", "Lugares turísticos", "Cataratas, miradores y naturaleza")
                         LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.Top) {
-                            items(InicioRowsLogic.rotated(ui.touristPlaces, ui.reshuffleToken), key = { it.id }) { card ->
+                            items(InicioRowsLogic.rotated(tourist, ui.reshuffleToken), key = { it.id }) { card ->
                                 Box(Modifier.pressable { onOpenPlace(card) }) { TouristCard(card) }
                             }
                         }
@@ -213,7 +235,7 @@ fun InicioRows(
                     ) {
                         if (nearby.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             HomeSectionHeader("Visita", "Negocios",
-                                              if (userInVillaRica) "Fincas, tostadurías y tiendas cerca de ti"
+                                              if (centeredOnUser) "Fincas, tostadurías y tiendas cerca de ti"
                                               else "Fincas, tostadurías y tiendas que puedes visitar",
                                               onSeeAll = { openListado(InicioRowsLogic.NEARBY_ROUTE) })
                             Column(Modifier.padding(horizontal = Edge), verticalArrangement = Arrangement.spacedBy(10.dp)) {

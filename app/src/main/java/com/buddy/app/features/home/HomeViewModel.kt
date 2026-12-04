@@ -183,8 +183,10 @@ class HomeViewModel @Inject constructor(
                     Log.d(TAG, "📡 [gps] descartado ±${realFix.accuracy?.toInt()}m (umbral ${LocationFilter.MAX_ACCURACY_M.toInt()}m)")
                     return@collect
                 }
-                // Lejos de Villa Rica: todo se mide desde su centro (Keyla, 29 Nov 2026).
-                val (oLat, oLng) = com.buddy.app.features.home.inicio.InicioRowsLogic.origin(realFix.lat, realFix.lng)
+                // Lejos de Villa Rica: todo se mide desde su centro (Keyla, 29 Nov 2026),
+                // salvo que haya elegido su ciudad en «Tu destino» (iOS, 2 Dic 2026).
+                val (oLat, oLng) = com.buddy.app.features.home.inicio.InicioRowsLogic.origin(
+                    realFix.lat, realFix.lng, com.buddy.app.features.home.inicio.HomeOriginChoice.useMyCity)
                 val fix = realFix.copy(lat = oLat, lng = oLng)
                 val esPrimerFix = !hasStable
                 hasStable = true
@@ -210,6 +212,24 @@ class HomeViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * «Tu destino» (iOS, 2 Dic 2026): Villa Rica o la ciudad donde está el usuario. Cambia
+     * desde dónde se mide todo y vuelve a pedir los lugares alrededor de ese punto.
+     */
+    fun chooseDestination(myCity: Boolean) {
+        val choice = com.buddy.app.features.home.inicio.HomeOriginChoice
+        if (choice.useMyCity == myCity) return
+        choice.useMyCity = myCity
+        val rLat = _state.value.realLat ?: return
+        val rLng = _state.value.realLng ?: return
+        val (oLat, oLng) = com.buddy.app.features.home.inicio.InicioRowsLogic.origin(rLat, rLng, myCity)
+        _state.update { it.copy(stableLat = oLat, stableLng = oLng, userLat = oLat, userLng = oLng) }
+        spotsRepo.reorder(oLat, oLng)
+        lastQueryLat = oLat
+        lastQueryLng = oLng
+        viewModelScope.launch { spotsRepo.refresh(oLat, oLng, "destino") }
     }
 
     /** La app pasó a segundo plano: apagar el GPS. Nadie mira el Home y el

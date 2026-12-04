@@ -77,4 +77,40 @@ class InicioRowsLogicTest {
         assertEquals(one, InicioRowsLogic.shuffled(items, 1) { it })
         org.junit.Assert.assertNotEquals(one, InicioRowsLogic.shuffled(items, 2) { it })
     }
+
+    // ── «Tu destino» (iOS, 2 Dic 2026) ───────────────────────────────────────
+
+    @Test fun destinationOptions_onlyAwayFromVillaRica() {
+        assertTrue(InicioRowsLogic.destinationOptions(hasLocation = false, inVillaRica = false, city = "Lima", useMyCity = false).isEmpty())
+        assertTrue(InicioRowsLogic.destinationOptions(hasLocation = true, inVillaRica = true, city = "Villa Rica", useMyCity = false).isEmpty())
+        val o = InicioRowsLogic.destinationOptions(hasLocation = true, inVillaRica = false, city = "Lima", useMyCity = false)
+        assertEquals(listOf("Villa Rica", "Lima (tu ubicación)"), o.map { it.title })
+        assertEquals(listOf(true, false), o.map { it.selected })   // Villa Rica por defecto
+        val mine = InicioRowsLogic.destinationOptions(hasLocation = true, inVillaRica = false, city = null, useMyCity = true)
+        assertEquals("Tu ubicación (tu ubicación)", mine[1].title)
+        assertEquals(listOf(false, true), mine.map { it.selected })
+    }
+
+    @Test fun local_inMyCity_onlyWhatIsThere_noFallback() {
+        val far = listOf(card("a", d = 250_000), card("b", d = 310_000))
+        // Villa Rica de lejos: si nada está cerca, se muestra todo (como antes).
+        assertEquals(2, InicioRowsLogic.local(far).size)
+        // En su ciudad: solo lo de allí, aunque no haya nada.
+        assertTrue(InicioRowsLogic.local(far, onlyHere = true).isEmpty())
+        val mixed = far + card("c", d = 1_200)
+        assertEquals(listOf("c"), InicioRowsLogic.local(mixed, onlyHere = true).map { it.id })
+    }
+
+    @Test fun measuredFrom_theUser() {
+        val lima = -12.0464 to -77.0428
+        val c = ApiPlaceCard(id = "x", name = "Barranco", lat = -12.1499, lng = -77.0219, distanceMeters = 300_000)
+        val noCoords = ApiPlaceCard(id = "y", name = "Sin mapa", distanceMeters = 5)
+        val out = InicioRowsLogic.measuredFrom(lima.first, lima.second, listOf(c, noCoords))
+        assertTrue(out[0].distanceMeters!! in 11_000..12_500)   // ~11.7 km
+        assertEquals(5, out[1].distanceMeters)
+    }
+
+    @Test fun origin_withoutLocation_isVillaRica() {
+        assertEquals(InicioRowsLogic.VILLA_RICA_LAT to InicioRowsLogic.VILLA_RICA_LNG, InicioRowsLogic.origin(null, null, useMyCity = true))
+    }
 }

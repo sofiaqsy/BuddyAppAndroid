@@ -176,6 +176,7 @@ fun InicioScreen(
         userInVillaRica = state.userInVillaRica,
         modifier = modifier,
         activeBuddyName = null,
+        onPickDestination = viewModel::chooseDestination,
         // La píldora «Activa tu ubicación» del encabezado pide el permiso (iOS tapLocationPill).
         onRequestLocation = {
             permissionLauncher.launch(arrayOf(

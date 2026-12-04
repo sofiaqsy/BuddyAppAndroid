@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -95,6 +99,9 @@ internal fun HomeHeader(
     locationLabel: String,
     onTapLocation: () -> Unit,
     onOpenSearch: () -> Unit,
+    /** «Tu destino» (Villa Rica + la ciudad del usuario). Vacío: la píldora es un botón simple. */
+    destinationOptions: List<InicioRowsLogic.DestinationOption> = emptyList(),
+    onPickDestination: (String) -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxWidth()
@@ -104,7 +111,7 @@ internal fun HomeHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.buddy_logo_white), contentDescription = "Buddy", modifier = Modifier.height(28.dp))
             Spacer(Modifier.weight(1f))
-            LocationPill(locationLabel, onTapLocation)
+            LocationPill(locationLabel, onTapLocation, destinationOptions, onPickDestination)
         }
         Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("TU DESTINO", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = BuddyColor.Terracota300)
@@ -119,13 +126,39 @@ internal fun HomeHeader(
 }
 
 @Composable
-private fun LocationPill(label: String, onClick: () -> Unit) {
+private fun LocationPill(
+    label: String,
+    onClick: () -> Unit,
+    options: List<InicioRowsLogic.DestinationOption>,
+    onPick: (String) -> Unit,
+) {
+    var menuOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     // 48 dp para tocar; la píldora se ve de 34 (iOS).
     Box(
-        Modifier.heightIn(min = 48.dp).widthIn(max = 230.dp).pressable(onClick)
-            .semantics { role = Role.Button; contentDescription = "$label. Ubicación" },
+        Modifier.heightIn(min = 48.dp).widthIn(max = 230.dp)
+            .pressable { if (options.isEmpty()) onClick() else menuOpen = true }
+            .semantics { role = Role.Button; contentDescription = "$label. ${if (options.isEmpty()) "Ubicación" else "Elige tu destino"}" }
+            .testTag("locationPill"),
         contentAlignment = Alignment.Center,
     ) {
+        // Lejos de Villa Rica: Villa Rica o tu ciudad (iOS Menu con check, 2 Dic 2026).
+        androidx.compose.material3.DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            containerColor = Color.White,
+        ) {
+            options.forEach { o ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(o.title, fontSize = 15.sp, fontWeight = if (o.selected) FontWeight.Bold else FontWeight.Normal, color = BuddyColor.Verde900) },
+                    onClick = { menuOpen = false; onPick(o.id) },
+                    leadingIcon = {
+                        if (o.selected) Icon(Icons.Filled.Check, contentDescription = "Elegido", tint = BuddyColor.Verde900, modifier = Modifier.size(18.dp))
+                        else Spacer(Modifier.size(18.dp))
+                    },
+                    modifier = Modifier.semantics { selected = o.selected },
+                )
+            }
+        }
         Row(
             Modifier.height(34.dp)
                 .background(Color.White.copy(alpha = 0.06f), CircleShape)

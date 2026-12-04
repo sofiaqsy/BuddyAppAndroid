@@ -26,9 +26,39 @@ object InicioRowsLogic {
         return out[0] <= LOCAL_RADIUS_METERS
     }
 
-    /** Sin ubicación o lejos (Keyla, 29 Nov 2026): Inicio se mide desde el centro de Villa Rica. */
-    fun origin(lat: Double?, lng: Double?): Pair<Double, Double> =
-        if (isInVillaRica(lat, lng)) lat!! to lng!! else VILLA_RICA_LAT to VILLA_RICA_LNG
+    /**
+     * Sin ubicación o lejos (Keyla, 29 Nov 2026): Inicio se mide desde el centro de Villa Rica.
+     * Lejos y con su ciudad elegida en «Tu destino» (iOS, 2 Dic 2026): desde el usuario.
+     */
+    fun origin(lat: Double?, lng: Double?, useMyCity: Boolean = false): Pair<Double, Double> = when {
+        lat == null || lng == null -> VILLA_RICA_LAT to VILLA_RICA_LNG
+        isInVillaRica(lat, lng) || useMyCity -> lat to lng
+        else -> VILLA_RICA_LAT to VILLA_RICA_LNG
+    }
+
+    /** Una opción de «Tu destino». */
+    data class DestinationOption(val id: String, val title: String, val selected: Boolean)
+
+    /**
+     * «Tu destino» (iOS destinationOptions, 2 Dic 2026): lejos de Villa Rica, Villa Rica primero
+     * y elegida por defecto, y la ciudad del usuario. En Villa Rica o sin ubicación, ninguna.
+     */
+    fun destinationOptions(hasLocation: Boolean, inVillaRica: Boolean, city: String?, useMyCity: Boolean): List<DestinationOption> {
+        if (!hasLocation || inVillaRica) return emptyList()
+        return listOf(
+            DestinationOption(VILLA_RICA_OPTION, "Villa Rica", !useMyCity),
+            DestinationOption(MY_CITY_OPTION, "${city ?: "Tu ubicación"} (tu ubicación)", useMyCity),
+        )
+    }
+    const val VILLA_RICA_OPTION = "villarica"
+    const val MY_CITY_OPTION = "mine"
+
+    /** En su ciudad todo se mide desde el usuario (iOS originCards). */
+    fun measuredFrom(lat: Double, lng: Double, cards: List<ApiPlaceCard>): List<ApiPlaceCard> = cards.map { c ->
+        val la = c.lat; val lo = c.lng
+        if (la == null || lo == null) c
+        else c.copy(distanceMeters = com.buddy.app.core.location.DistanceResolver.meters(lat, lng, la, lo).toInt())
+    }
 
     /** Sin tildes ni mayúsculas (iOS: folding diacritic + case insensitive). */
     fun fold(s: String): String =
@@ -49,9 +79,11 @@ object InicioRowsLogic {
     fun cardText(c: ApiPlaceCard) = "${c.name} ${c.category ?: ""}"
 
     /** Lugares de la zona; si ninguno está cerca (otra ciudad, sin GPS), todos. */
-    fun local(cards: List<ApiPlaceCard>): List<ApiPlaceCard> {
+    fun local(cards: List<ApiPlaceCard>, onlyHere: Boolean = false): List<ApiPlaceCard> {
         // Los que entregan aquí cuentan como de la zona (iOS, «A domicilio»).
         val near = cards.filter { it.delivers == true || (it.distanceMeters ?: 0) <= LOCAL_RADIUS_METERS }
+        // En su propia ciudad se muestra solo lo de allí, aunque sea poco (iOS, 2 Dic 2026).
+        if (onlyHere) return near
         return near.ifEmpty { cards }
     }
 
