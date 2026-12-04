@@ -49,6 +49,12 @@ fun TripEditorSheet(
     val sessionVm: com.buddy.app.features.authentication.SessionViewModel = hiltViewModel()
     val session by sessionVm.session.collectAsState()
     var openCameraOnStart by remember { mutableStateOf(false) }
+    // Nuevo trip sin fotos: la cámara es lo primero que se ve (iOS cameraFirst, 1 Dic 2026).
+    val cameraFirst = remember(book) {
+        isTripWorkspace && book.pages.none { pg ->
+            pg.itemSnapshots.isNotEmpty() || (pg.backgroundImageFile != null && !pg.backgroundImageFile.startsWith("bg_strip_"))
+        }
+    }
     var choosingPlace by remember { mutableStateOf(false) }
     val isDraft = com.buddy.app.features.trips.TripDraft.isDraft(journey.id)
     var isPublishingShare by remember { mutableStateOf(false) }
@@ -74,7 +80,7 @@ fun TripEditorSheet(
             }
             // Con fotos: se abre en la primera para revisar y publicar. Sin fotos: cámara.
             if (withPhotos.isNotEmpty()) { book.enterEdit(0); return@LaunchedEffect }
-            openCameraOnStart = true
+            if (!cameraFirst) openCameraOnStart = true
         }
         if (initialPage == -1) {
             // "Nuevo momento": si solo existe la página vacía del init,
@@ -127,6 +133,7 @@ fun TripEditorSheet(
             signInBeforePublish = isTripWorkspace && session?.isVerified != true,
             onSignIn = { sessionVm.signInWithGoogle(context) },
             onChoosePlace = if (isTripWorkspace && isDraft) ({ choosingPlace = true }) else null,
+            cameraFirst = cameraFirst,
         )
     }
 

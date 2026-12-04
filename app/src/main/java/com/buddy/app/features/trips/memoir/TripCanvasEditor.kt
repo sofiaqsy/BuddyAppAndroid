@@ -169,6 +169,9 @@ fun TripCanvasEditor(
     onSignIn: () -> Unit = {},
     /** Borrador: al confirmar se elige el lugar (Keyla, 28 Nov 2026). */
     onChoosePlace: (() -> Unit)? = null,
+    /** Nuevo trip sin fotos: la cámara (con galería) es lo primero que se ve; cerrarla
+     *  sin fotos cierra todo, con fotos queda el editor (iOS cameraFirst, 1 Dic 2026). */
+    cameraFirst: Boolean = false,
 ) {
     val canvas = book.editingCanvas
     val context = LocalContext.current
@@ -216,9 +219,9 @@ fun TripCanvasEditor(
         if (canvas.selectedItemId == null) activePanel = ActivePanel.NONE
     }
 
-    // Galería (hasta 10, como iOS)
-    val photoPicker = com.buddy.app.core.designsystem.components.rememberPhotoCapture(CanvasState.MAX_ITEMS) { uris ->
-        if (uris.isEmpty()) return@rememberPhotoCapture
+    // Fotos de la cámara o la galería (hasta 10, como iOS), según el modo con que se abrió.
+    fun addPicked(uris: List<android.net.Uri>, mode: AddMode) {
+        if (uris.isEmpty()) return
         scope.launch {
             val bitmaps = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
@@ -241,9 +244,11 @@ fun TripCanvasEditor(
                     }.getOrNull()
                 }
             }
-            val mode = addMode
-            addMode = AddMode.NEW_PAGES
-            if (bitmaps.isEmpty()) return@launch
+            if (bitmaps.isEmpty()) {
+                // Se eligieron fotos pero ninguna se pudo leer: decirlo, nunca callar.
+                book.editingCanvas.errorMessage = "No pudimos abrir esas fotos. Prueba con otras."
+                return@launch
+            }
             when (mode) {
                 AddMode.ASK -> pendingPhotos = bitmaps
                 AddMode.BACKGROUND -> {
@@ -262,6 +267,24 @@ fun TripCanvasEditor(
                     target.addPhoto(bmp)
                 }
             }
+        }
+    }
+    val photoPicker = com.buddy.app.core.designsystem.components.rememberPhotoCapture(CanvasState.MAX_ITEMS) { uris ->
+        val mode = addMode
+        addMode = AddMode.NEW_PAGES
+        addPicked(uris, mode)
+    }
+    var cameraFirstOpen by remember { mutableStateOf(cameraFirst) }
+    if (cameraFirstOpen) {
+        com.buddy.app.core.designsystem.components.PhotoCaptureScreen(
+            maxCount = CanvasState.MAX_ITEMS,
+            onDismiss = {
+                // Sin fotos: cerrar todo. Con fotos (onPick ya lo apagó): queda el editor.
+                if (cameraFirstOpen) { cameraFirstOpen = false; book.exitEdit(pageW, pageH) }
+            },
+        ) { uris ->
+            cameraFirstOpen = false
+            addPicked(uris, AddMode.NEW_PAGES)
         }
     }
     androidx.compose.runtime.LaunchedEffect(autoOpenCamera) {

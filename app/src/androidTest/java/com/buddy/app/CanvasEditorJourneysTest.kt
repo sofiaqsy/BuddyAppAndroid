@@ -41,7 +41,9 @@ import java.util.UUID
  */
 @RunWith(AndroidJUnit4::class)
 class CanvasEditorJourneysTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule(order = 0) val camera: androidx.test.rule.GrantPermissionRule =
+        androidx.test.rule.GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
+    @get:Rule(order = 1) val compose = createComposeRule()
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val journeyId = "test-editor-${UUID.randomUUID()}"
 
@@ -50,7 +52,7 @@ class CanvasEditorJourneysTest {
         MemoirPersistence(ctx).deleteAll(journeyId)
     }
 
-    private fun open(): TripBookState {
+    private fun open(cameraFirst: Boolean = false): TripBookState {
         lateinit var book: TripBookState
         compose.setContent {
             val scope = rememberCoroutineScope()
@@ -58,7 +60,7 @@ class CanvasEditorJourneysTest {
             book = b
             // Como TripEditorSheet: el editor se abre desde un LaunchedEffect.
             LaunchedEffect(Unit) { b.enterEdit(0) }
-            if (b.isEditing) TripCanvasEditor(b, onPublishTrip = {})
+            if (b.isEditing) TripCanvasEditor(b, onPublishTrip = {}, cameraFirst = cameraFirst)
         }
         compose.waitForIdle()
         // La página se carga del teléfono; mientras tanto el aviso bloquea los toques.
@@ -192,5 +194,31 @@ class CanvasEditorJourneysTest {
         photos = listOf(photo(), photo())
         compose.onNodeWithText("2 FOTOS ELEGIDAS").assertExists()
         compose.onNodeWithText("¿Cómo quieres usarlas?").assertExists()
+    }
+
+    // ── Cámara primero (iOS cameraFirst): nuevo trip sin fotos ──────────────
+
+    @Test fun cameraFirst_closingWithoutPhotos_closesTheFlow() {
+        val book = open(cameraFirst = true)
+        compose.onNodeWithContentDescription("Cancelar").assertExists()
+        compose.onNodeWithContentDescription("Siguiente, 0 fotos").assertExists()
+        compose.onNodeWithContentDescription("Cancelar").performClick()
+        compose.waitForIdle()
+        assertFalse(book.isEditing)
+    }
+
+    @Test fun cameraFirst_photoGoesToThePage_andTheEditorStays() {
+        val book = open(cameraFirst = true)
+        val shutter = androidx.compose.ui.test.hasContentDescription("Tomar foto") and androidx.compose.ui.test.isEnabled()
+        compose.waitUntil(10_000) { compose.onAllNodes(shutter).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1_000)   // la vista previa de la cámara termina de arrancar
+        compose.onNode(shutter).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 de 10 fotos").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Foto 1").assertExists()
+        compose.onNodeWithContentDescription("Siguiente, 1 fotos").performClick()
+        compose.waitUntil(10_000) { book.editingCanvas.items.size == 1 }
+        assertTrue(book.isEditing)
+        assertEquals(1, book.pages.size)
+        compose.onNodeWithText("Página 1 de 1").assertExists()
     }
 }
