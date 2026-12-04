@@ -151,8 +151,8 @@ fun TripReactionButtons(j: ApiJourney, onDark: Boolean = false, alwaysShowCount:
         AlertDialog(
             onDismissRequest = { askSignIn = false },
             containerColor = Color.White,
-            title = { Text("Guarda los trips que te inspiran") },
-            text = { Text("Para dar me gusta y guardar trips necesitamos saber quién eres.") },
+            title = { Text("Guarda las publicaciones que te inspiran") },
+            text = { Text("Para dar me gusta y guardar publicaciones necesitamos saber quién eres.") },
             confirmButton = { TextButton(onClick = { askSignIn = false; sessionVm.signInWithGoogle(ctx) }) { Text("Continuar con Google", color = BuddyColor.Brand) } },
             dismissButton = { TextButton(onClick = { askSignIn = false }) { Text("Ahora no") } },
         )

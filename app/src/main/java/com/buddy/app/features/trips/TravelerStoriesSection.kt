@@ -203,7 +203,7 @@ fun TravelerStoriesSection(
         ) {
             Text("Aún nadie ha contado su paso por aquí", style = BuddyType.Callout, color = BuddyColor.Ink)
             Text(
-                "Cuando termines tu trip, tu historia será la primera.",
+                "Cuando termines tu publicación, la tuya será la primera.",
                 style = BuddyType.Footnote, color = BuddyColor.InkMuted, textAlign = TextAlign.Center,
             )
         }

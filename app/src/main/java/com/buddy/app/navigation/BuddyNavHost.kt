@@ -573,7 +573,7 @@ private fun ReauthPrompt(
         },
         text = {
             androidx.compose.material3.Text(
-                error ?: "Inicia sesión de nuevo con tu cuenta para recuperar tus trips y tu perfil.",
+                error ?: "Inicia sesión de nuevo con tu cuenta para recuperar tus viajes y tu perfil.",
                 style = com.buddy.app.core.designsystem.BuddyType.Subhead,
                 color = if (error != null) BuddyColor.ErrorRed else BuddyColor.InkMuted,
             )

@@ -1607,7 +1607,7 @@ private fun PlacePickerContent(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.edge),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Locaciones del trip", style = BuddyType.Headline, color = BuddyColor.Ink, modifier = Modifier.weight(1f))
+            Text("Locaciones de la publicación", style = BuddyType.Headline, color = BuddyColor.Ink, modifier = Modifier.weight(1f))
             Text(
                 "Cancelar", style = BuddyType.Callout, color = BuddyColor.InkMuted,
                 modifier = Modifier.clickable(onClick = onCancel),

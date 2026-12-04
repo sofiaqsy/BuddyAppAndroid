@@ -674,8 +674,8 @@ fun TripCanvasEditor(
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { showSignIn = false },
                 containerColor = Color.White,
-                title = { Text("Publica tu trip") },
-                text = { Text("Inicia sesión para que la comunidad sepa quién comparte este trip. Tus fotos siguen guardadas.") },
+                title = { Text("Publica tus lugares favoritos") },
+                text = { Text("Para publicar necesitamos identificarte. Tus fotos siguen guardadas.") },
                 confirmButton = { androidx.compose.material3.TextButton(onClick = onSignIn) { Text("Continuar con Google", color = BuddyColor.Brand) } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { showSignIn = false }) { Text("Ahora no") } },
             )

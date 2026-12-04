@@ -210,7 +210,7 @@ fun TripsScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.edge, vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (state.selectedTrip != null) "Tu trip en curso" else "Tus trips", style = BuddyType.DisplayXL, color = BuddyColor.Brand)
+                    Text(if (state.selectedTrip != null) "Tu publicación en curso" else "Tus publicaciones", style = BuddyType.DisplayXL, color = BuddyColor.Brand)
                     Text("Tu bitácora de viaje", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
                 }
                 // Sin "+ Nuevo trip" con un trip en curso: el servidor añadiría el
@@ -221,7 +221,7 @@ fun TripsScreen(
                             .clickable(onClick = viewModel::openRegister).padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(Icons.Filled.Add, null, Modifier.size(14.dp), tint = BuddyColor.InkInverse)
-                        Text("Nuevo trip", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse)
+                        Text("Nueva publicación", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse)
                     }
                 }
             }
@@ -343,7 +343,7 @@ fun TripsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showCancelConfirm = false; viewModel.cancelSelectedTrip(); if (embedded) onTripCancelled() }) {
-                    Text("Cancelar trip", color = BuddyColor.ErrorRed, style = BuddyType.FootnoteBold)
+                    Text("Cancelar publicación", color = BuddyColor.ErrorRed, style = BuddyType.FootnoteBold)
                 }
             },
             dismissButton = {
@@ -412,7 +412,7 @@ fun TripsScreen(
             title = { Text("Tu portada está en blanco", style = BuddyType.Headline, color = BuddyColor.Ink) },
             text = {
                 Text(
-                    "Agrega al menos una foto a tu portada antes de publicar tu trip.",
+                    "Agrega al menos una foto a tu portada antes de publicarla.",
                     style = BuddyType.Subhead, color = BuddyColor.InkMuted,
                 )
             },
@@ -474,11 +474,11 @@ private fun TripActionsMenu(onCancelTrip: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Filled.MoreHoriz, contentDescription = "Acciones del trip", tint = BuddyColor.Ink)
+            Icon(Icons.Filled.MoreHoriz, contentDescription = "Acciones de la publicación", tint = BuddyColor.Ink)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Cancelar trip", color = BuddyColor.ErrorRed, style = BuddyType.Body) },
+                text = { Text("Cancelar publicación", color = BuddyColor.ErrorRed, style = BuddyType.Body) },
                 onClick = { expanded = false; onCancelTrip() },
             )
         }
@@ -494,7 +494,7 @@ private fun TripSelectorCard(
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val name = journey.destination?.name ?: journey.title ?: "Trip"
+    val name = journey.destination?.name ?: journey.title ?: "Publicación"
     val outerShape = RoundedCornerShape(Radius.md + 2.dp)
     Column(
         Modifier
@@ -536,8 +536,8 @@ private fun EmptyTripsState(onRegister: () -> Unit) {
         Box(Modifier.size(56.dp).background(BuddyColor.PaleSage, CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Map, contentDescription = null, Modifier.size(26.dp), tint = BuddyColor.Brand)
         }
-        Text("Tu próximo trip te espera", style = BuddyType.Title3, color = BuddyColor.Ink, textAlign = TextAlign.Center)
-        Text("Registra tu próximo destino y comparte tu trip.", style = BuddyType.Callout,
+        Text("Tu próxima publicación te espera", style = BuddyType.Title3, color = BuddyColor.Ink, textAlign = TextAlign.Center)
+        Text("Registra tu próximo destino y comparte tu publicación.", style = BuddyType.Callout,
              color = BuddyColor.InkMuted, textAlign = TextAlign.Center)
         Row(
             Modifier.padding(top = Spacing.xs).height(44.dp)
@@ -547,7 +547,7 @@ private fun EmptyTripsState(onRegister: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(16.dp), tint = BuddyColor.InkInverse)
-            Text("Registrar trip", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse)
+            Text("Crear publicación", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse)
         }
     }
 }

@@ -367,7 +367,7 @@ private fun Estado(texto: String) {
 private fun metaLinea(state: UserProfileViewModel.State): String? {
     if (!state.tripsConocidos) return null
     val trips = state.journeys.size
-    val tripsLabel = if (trips == 1) "1 trip" else "$trips trips"
+    val tripsLabel = if (trips == 1) "1 publicación" else "$trips publicaciones"
     val stickers = state.stickers.size
     val stickersLabel = when {
         stickers == 0 -> null

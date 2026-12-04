@@ -251,8 +251,8 @@ private fun TripBookPages(
     if (showFinishConfirm) {
         AlertDialog(
             onDismissRequest = { showFinishConfirm = false },
-            title = { Text("¿Cerrar y publicar trip?") },
-            text = { Text("Tu trip quedará completado y visible para la comunidad.") },
+            title = { Text("¿Publicar ahora?") },
+            text = { Text("Tu publicación quedará completada y visible para la comunidad.") },
             confirmButton = {
                 TextButton(onClick = {
                     showFinishConfirm = false

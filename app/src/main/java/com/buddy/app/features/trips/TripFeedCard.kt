@@ -117,7 +117,7 @@ fun TripFeedCard(
     headerTrailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val destName = journey.destination?.name ?: journey.title ?: "Trip"
+    val destName = journey.destination?.name ?: journey.title ?: "Publicación"
     val destCity = journey.destination?.city ?: ""
     val isCompleted = journey.status == "completed"
 
@@ -185,7 +185,7 @@ fun TripFeedCard(
             title = { Text("¿Eliminar esta portada?", style = BuddyType.Headline, color = BuddyColor.Ink) },
             text = {
                 Text(
-                    "Las fotos de esta portada se quitarán del trip.",
+                    "Las fotos de esta portada se quitarán de la publicación.",
                     style = BuddyType.Subhead, color = BuddyColor.InkMuted,
                 )
             },

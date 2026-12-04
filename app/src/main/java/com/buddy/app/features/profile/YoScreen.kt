@@ -942,7 +942,7 @@ private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: M
                 Text("Privado", style = BuddyType.Caption2.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
             }
             Text(
-                "Editar trip",
+                "Editar publicación",
                 style = BuddyType.FootnoteBold, color = Color.White,
                 modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                     .clip(RoundedCornerShape(50)).background(BuddyColor.Brand)
@@ -974,7 +974,7 @@ private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: M
                 Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = BuddyColor.Brand)
             }
             Spacer(Modifier.height(8.dp))
-            Text("Nuevo trip", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
+            Text("Nueva publicación", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
         }
     }
 }
@@ -1205,8 +1205,8 @@ private fun MyTripsEntryCard(onOpen: () -> Unit, modifier: Modifier = Modifier) 
             Icon(androidx.compose.material.icons.Icons.Outlined.WorkOutline, null, tint = BuddyColor.Brand, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Mis trips", style = BuddyType.Headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = BuddyColor.Brand)
-            Text("Registra tu próximo trip y sigue el que está en curso", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
+            Text("Mis publicaciones", style = BuddyType.Headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = BuddyColor.Brand)
+            Text("Registra tu próxima publicación y sigue la que está en curso", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
         }
         Box(Modifier.size(32.dp).background(BuddyColor.SageTint, CircleShape), contentAlignment = Alignment.Center) {
             Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.Brand, modifier = Modifier.size(20.dp))

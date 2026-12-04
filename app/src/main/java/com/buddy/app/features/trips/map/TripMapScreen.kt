@@ -195,7 +195,7 @@ fun TripMapScreen(
     recommendMode: Boolean = false,
     viewModel: TripMapViewModel = hiltViewModel(),
 ) {
-    val destName = journey.destination?.name ?: journey.title ?: "Trip"
+    val destName = journey.destination?.name ?: journey.title ?: "Publicación"
     val destId = journey.destination?.id ?: journey.destinationId
 
     // Un negocio (no un lugar turístico) tocado en el pin o en la tarjeta abre su página encima

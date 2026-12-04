@@ -326,7 +326,7 @@ internal fun StoryCard(j: ApiJourney, showsPlace: Boolean, onOpen: () -> Unit, o
         .clip(CardShape).background(BuddyColor.Surface).testTag("storyCard")) {
         Box(Modifier.width(200.dp).height(250.dp).background(BuddyColor.PaleSage)
             .then(com.buddy.app.core.designsystem.components.photoSourceModifier(keyPrefix + j.id)).clickable(onClick = onOpen)
-            .semantics { contentDescription = "Trip de $author en $place" }) {
+            .semantics { contentDescription = "Publicación de $author en $place" }) {
             // Misma foto 4:5 en todas: la portada sin el margen claro de la página (iOS).
             if (cover != null) AsyncImage(
                 model = coil.request.ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
@@ -373,7 +373,7 @@ private fun Avatar(url: String?, name: String, size: Int) {
 @Composable
 private fun Skeleton() {
     Column(Modifier.padding(horizontal = Edge).fillMaxWidth().clip(CardShape).background(BuddyColor.Surface)
-        .semantics { contentDescription = "Cargando trips" }) {
+        .semantics { contentDescription = "Cargando publicaciones" }) {
         Box(Modifier.fillMaxWidth().height(300.dp).background(BuddyColor.GroupedBg))
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(24.dp).background(BuddyColor.GroupedBg, CircleShape))

@@ -53,7 +53,7 @@ class YoViewModel @Inject constructor(
         /** "N trips" — igual que metaLine (iOS). Sin la cuenta de stickers:
          *  la sección salió del perfil y contar algo que no se ve confunde. */
         val metaLine: String
-            get() = if (journeys.size == 1) "1 trip" else "${journeys.size} trips"
+            get() = if (journeys.size == 1) "1 publicación" else "${journeys.size} publicaciones"
     }
 
     private val _state = MutableStateFlow(State())

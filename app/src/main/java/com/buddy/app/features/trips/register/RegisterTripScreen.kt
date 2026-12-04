@@ -106,7 +106,7 @@ fun RegisterTripScreen(
     onBack: () -> Unit,
     /** Al publicar un borrador se usa este mismo formulario (Keyla, 28 Nov 2026). */
     heading: String? = null,
-    submitTitle: String = "Crear trip",
+    submitTitle: String = "Crear publicación",
     /** Pre-visualización al publicar: cada página como se verá (iOS, 28 Nov 2026). */
     previewPages: List<String> = emptyList(),
     viewModel: RegisterTripViewModel = hiltViewModel(),
@@ -444,7 +444,7 @@ fun RegisterTripScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
             containerColor = BuddyColor.Surface,
-            title = { Text("No pudimos crear tu trip", style = BuddyType.Headline, color = BuddyColor.Ink) },
+            title = { Text("No pudimos crear tu publicación", style = BuddyType.Headline, color = BuddyColor.Ink) },
             text = { Text("Revisa tu conexión e inténtalo de nuevo.", style = BuddyType.Subhead, color = BuddyColor.InkMuted) },
             confirmButton = {
                 TextButton(onClick = { viewModel.dismissError(); viewModel.createTrip(publishMode = heading != null, onCreated = onCreated) }) {
@@ -585,7 +585,7 @@ fun PlaceCommunityCard(context: ApiPlaceContext?, isLoading: Boolean, modifier: 
     val copy = when (ctx.status) {
         "active" -> "Siempre encontrarás alguien que te ayude."
         "growing" -> "Ya hay personas ayudando en esta zona."
-        else -> "Todavía no hay buddies en este lugar. Puedes crear el primer trip."
+        else -> "Todavía no hay buddies en este lugar. Puedes crear la primera publicación."
     }
     Column(
         modifier
@@ -658,7 +658,7 @@ private fun PublishExtras(state: RegisterTripViewModel.State, viewModel: Registe
                 .border(1.dp, BuddyColor.InkMuted.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 30.dp),
         ) {
-            if (state.description.isEmpty()) Text("Cuenta en pocas palabras cómo fue tu trip…", style = BuddyType.Body, color = BuddyColor.InkMuted)
+            if (state.description.isEmpty()) Text("Cuenta en pocas palabras cómo fue tu viaje…", style = BuddyType.Body, color = BuddyColor.InkMuted)
             BasicTextField(
                 value = state.description,
                 onValueChange = viewModel::setDescription,
