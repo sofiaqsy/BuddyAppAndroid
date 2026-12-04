@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,7 +34,9 @@ import com.buddy.app.features.business.BusinessTouristEditor
 import com.buddy.app.features.business.EntryInfo
 import com.buddy.app.features.business.OwnerEditorsLogic
 import com.buddy.app.features.business.TouristLoad
-import com.buddy.app.features.business.VisitPanelRows
+import com.buddy.app.features.business.BusinessHomeViewModel
+import com.buddy.app.features.business.BusinessPanel
+import com.buddy.app.features.business.FarmSpot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -202,19 +205,26 @@ class OwnerEditorsGalleryTest {
         assertEquals(false, saved!!.enabled)
     }
 
-    /** Las filas de Mi negocio: resumen, check cuando está completo y cada una abre su editor. */
+    /** Las filas Entrada y Lugar turístico del panel «Mi negocio»: resumen, check cuando está completo
+     *  y cada una abre su editor (antes en las filas viejas, ya borradas). */
     @Test fun panelRows_summariesAndTaps() {
         var opened = ""
         var entry by mutableStateOf<EntryInfo?>(null)
         var kind by mutableStateOf<String?>(null)
-        compose.setContent { VisitPanelRows(entry, kind, { opened += "E" }, { opened += "T" }) }
+        val base = BusinessHomeViewModel.State(loading = false, profileLoading = false, categoriesLoaded = true,
+                                               spots = listOf(FarmSpot("s1", "Café Lunayesitos", -10.735, -75.267)))
+        compose.setContent {
+            BusinessPanel(base.copy(panelEntry = entry, panelTouristKind = kind), isLinked = true, onShowProducts = {},
+                          onOpenSection = {}, onOpenHours = {}, onEditEntry = { opened += "E" }, onEditTourist = { opened += "T" })
+        }
         compose.onNode(hasTestTag("panelEntry") and hasText("¿Cobras entrada? Indícalo aquí")).assertExists()
         compose.onNode(hasTestTag("panelTourist") and hasText("Desactivado")).assertExists()
-        assertEquals(0, compose.onAllNodes(hasContentDescription("Completo")).fetchSemanticsNodes().size)
+        compose.onAllNodes(hasTestTag("panelEntry") and hasContentDescription("Completo")).assertCountEquals(0)
         compose.runOnIdle { entry = EntryInfo(true, listOf(EntryInfo.Rate("A", null, 10.0), EntryInfo.Rate("B", null, 5.0))); kind = "Mirador" }
         compose.onNode(hasTestTag("panelEntry") and hasText("Desde S/ 5.00")).assertExists()
         compose.onNode(hasTestTag("panelTourist") and hasText("Activado · Mirador")).assertExists()
-        assertEquals(2, compose.onAllNodes(hasContentDescription("Completo")).fetchSemanticsNodes().size)
+        compose.onNode(hasTestTag("panelEntry") and hasContentDescription("Completo")).assertExists()
+        compose.onNode(hasTestTag("panelTourist") and hasContentDescription("Completo")).assertExists()
         save("owner-6")
         compose.onNodeWithTag("panelEntry").performClick()
         compose.onNodeWithTag("panelTourist").performClick()
