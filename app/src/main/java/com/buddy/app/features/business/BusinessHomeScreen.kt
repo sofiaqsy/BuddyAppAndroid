@@ -468,8 +468,6 @@ fun BusinessHomeScreen(
     val onPanelSaved: () -> Unit = remember(mainSpotId) { { mainSpotId?.let(vm::loadPanel) } }
     fun editorRoute(id: String) = com.buddy.app.features.place.PlaceNav.OwnerEditorRoute(farmId, id, business.name, onPanelSaved)
     var section by remember { mutableIntStateOf(0) }   // 0 Mi negocio · 1 Productos
-    // Guarda el estado de "Mi negocio" al cambiar de pestaña: vuelve igual que estaba (Keyla, 26 Nov 2026).
-    val sectionState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var inviting by remember { mutableStateOf(false) }
     val actionError by vm.actionError.collectAsState()
     actionError?.let { msg ->

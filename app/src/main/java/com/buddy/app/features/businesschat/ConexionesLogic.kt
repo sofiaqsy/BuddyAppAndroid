@@ -106,8 +106,7 @@ object ConexionesLogic {
         listOfNotNull(c.category, c.about?.let { "Sobre: $it" }).joinToString(" · ")
 
     /** Solo Todas y Sin leer, también como viajero (iOS, Keyla 3 Dic 2026: se quitaron Negocios y Servicios). */
-    @Suppress("UNUSED_PARAMETER")
-    fun filterOptions(asBusiness: Boolean): List<Pair<String, String>> =
+    fun filterOptions(): List<Pair<String, String>> =
         listOf("todas" to "Todas", "sinleer" to "Sin leer")
 
     /** Filtro y búsqueda (sin tildes, todas las palabras), como iOS. */

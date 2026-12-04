@@ -100,8 +100,7 @@ class ConexionesLogicTest {
         assertEquals(listOf("b"), L.filtered(items, "todas", "orquideas", false).map { it.id })   // sin tildes
         assertEquals(listOf("c"), L.filtered(items, "todas", "cafe grano", false).map { it.id })   // todas las palabras
         // Solo Todas y Sin leer, como viajero y como negocio (iOS, 3 Dic 2026).
-        assertEquals(listOf("todas", "sinleer"), L.filterOptions(false).map { it.first })
-        assertEquals(listOf("todas", "sinleer"), L.filterOptions(true).map { it.first })
+        assertEquals(listOf("todas", "sinleer"), L.filterOptions().map { it.first })
     }
 
     @Test fun bizPending_countsUnreadAndDropsWhenOpened() {

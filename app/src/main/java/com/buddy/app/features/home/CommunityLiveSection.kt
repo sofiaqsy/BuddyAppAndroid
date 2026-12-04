@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -29,99 +28,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.buddy.app.core.data.model.ApiPulseItem
 import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyType
 import com.buddy.app.core.designsystem.Spacing
-
-/**
- * Comunidad viva — espejo de communityLiveSection (iOS).
- *
- * SIEMPRE EL PULSO GLOBAL
- *
- * Antes mostraba la actividad local (recentHelp) y solo caía al pulso si no
- * había ninguna. iOS abandonó esa regla: la sección cuenta que la red está
- * viva, y para eso da igual dónde ocurrió la ayuda. Filtrando a `helped`,
- * porque los "traveling" cuentan gente sin nombrarla y aquí lo que importa es
- * que alguien concreto ayudó a otro alguien.
- *
- * TRES Y NO DIEZ
- *
- * Esto es una SEÑAL, y las señales saturan: al tercer evento el lector ya
- * concluyó "hay gente ayudando". Las demás solo convierten la sección en un
- * feed.
- *
- * Sin tarjeta ni divisores: son filas sueltas, como en Mail o Mensajes. El
- * recuadro que tenía las agrupaba en un bloque y competía con las tarjetas de
- * verdad que hay arriba y abajo.
- */
-@Composable
-fun CommunityLiveSection(
-    communityPulse: List<ApiPulseItem>,
-    isLoading: Boolean,
-    formatTimeAgo: (String?) -> String,
-    /** Tocar el lugar abre su mapa. Nil-safe: sin destino no navega. */
-    onOpenDestination: (destinationId: String, name: String) -> Unit,
-    /** Tocar a la persona abre su perfil. Sin buddy_id no hay perfil que abrir
-     *  y la fila se queda sin ese gesto. */
-    onOpenProfile: (travelerId: String, name: String?, avatarUrl: String?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val ayudas = communityPulse.filter { it.type == "helped" }.take(3)
-
-    Column(modifier.fillMaxWidth()) {
-        Text(
-            "COMUNIDAD VIVA",
-            style = BuddyType.Eyebrow,
-            letterSpacing = 1.5.sp,
-            color = BuddyColor.Ink,
-            modifier = Modifier.padding(horizontal = Spacing.edge),
-        )
-        Spacer(Modifier.height(Spacing.md))
-
-        when {
-            // Mientras carga se dibujan filas de relleno en vez de omitir la
-            // sección: apareciendo después empujaba hacia abajo todo lo que
-            // viene detrás, que es el salto que se siente como "la pantalla se
-            // reacomoda".
-            isLoading && ayudas.isEmpty() ->
-                ApiPulseItem.placeholders().forEach {
-                    fila(it, formatTimeAgo, esEsqueleto = true, onTocarLugar = {}, onTocarPersona = {})
-                }
-
-            ayudas.isNotEmpty() ->
-                ayudas.forEach { item ->
-                    fila(
-                        item, formatTimeAgo, esEsqueleto = false,
-                        onTocarLugar = {
-                            item.destinationId?.let { onOpenDestination(it, item.city) }
-                        },
-                        onTocarPersona = {
-                            item.buddyId?.let { onOpenProfile(it, item.buddyName, item.buddyAvatarUrl) }
-                        },
-                    )
-                }
-
-            // El tercer eslabón, que faltaba. Sin esta rama la sección se
-            // DESVANECÍA tras haber dibujado su esqueleto y todo saltaba hacia
-            // arriba. El problema nunca fue que estuviera vacía: fue que el
-            // esqueleto prometió algo que después no llegaba.
-            //
-            // Texto neutro a propósito: "sé el primero en ayudar" convertiría
-            // una sección informativa en un anuncio, y esto se lee en el
-            // arranque, antes de que nadie haya pedido nada.
-            else ->
-                Text(
-                    "Todavía no hay actividad reciente en esta zona. Las próximas ayudas aparecerán aquí.",
-                    style = BuddyType.Footnote,
-                    color = BuddyColor.InkMuted,
-                    modifier = Modifier.padding(horizontal = Spacing.edge),
-                )
-        }
-    }
-}
 
 /**
  * Dos líneas: la acción arriba, el contexto abajo. Quién (nombre), en qué

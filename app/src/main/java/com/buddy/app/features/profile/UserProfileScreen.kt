@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,14 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,30 +29,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import coil.compose.AsyncImage
 import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyType
-import com.buddy.app.core.designsystem.Radius
 import com.buddy.app.core.designsystem.Spacing
-import com.buddy.app.features.profile.data.ApiBuddyProfile
 import com.buddy.app.features.profile.data.ApiUser
 import com.buddy.app.features.profile.data.ApiUserSticker
 import com.buddy.app.features.profile.data.ProfileApi
@@ -263,93 +247,6 @@ private fun subtitleLine(user: ApiUser?): String? {
     return user?.memberSince?.let { mesDeAlta(it) }?.let { "Viajando desde ${it.lowercase()}" }
 }
 
-/** Quién es como buddy: si está disponible, dónde y a cuánta gente ha ayudado. */
-@Composable
-private fun TarjetaDeBuddy(bp: ApiBuddyProfile, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md))
-            .background(BuddyColor.Surface)
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                Modifier.size(7.dp).clip(CircleShape)
-                    .background(if (bp.isAvailable) BuddyColor.Accent else BuddyColor.InkFaint),
-            )
-            Text(
-                if (bp.isAvailable) "Buddy disponible" else "Buddy",
-                style = BuddyType.FootnoteBold, color = BuddyColor.Ink,
-            )
-            Spacer(Modifier.weight(1f))
-            bp.totalHelps?.takeIf { it > 0 }?.let {
-                Text(
-                    if (it == 1) "1 apoyo" else "$it apoyos",
-                    style = BuddyType.Caption1, color = BuddyColor.InkMuted,
-                )
-            }
-        }
-        // Sin las especialidades: este perfil responde "quién es y dónde está",
-        // no "qué me puede resolver" — lo segundo es del flujo de pedir ayuda,
-        // que ya pregunta la intención antes de buscar buddy. Listarlas aquí
-        // invitaba a elegir persona por su etiqueta, y el emparejamiento no
-        // funciona así.
-        val cobertura = bp.coverageNames
-        if (cobertura.isNotEmpty()) {
-            Text(cobertura.joinToString(" · "), style = BuddyType.Caption1, color = BuddyColor.InkMuted)
-        }
-    }
-}
-
-@Composable
-private fun CeldaDeTrip(journey: ApiJourney, modifier: Modifier = Modifier) {
-    // 119:142 y no cuadrada: es la proporción de las tarjetas de "Lugares que
-    // recomienda", y las dos secciones son colecciones del mismo perfil — una
-    // cuadrada junto a otra vertical se leían como dos rejillas distintas.
-    Box(
-        modifier
-            .aspectRatio(119f / 142f)
-            .clip(RoundedCornerShape(Radius.sm))
-            .background(BuddyColor.SurfaceRaised),
-    ) {
-        // page_thumbs primero: es la portada REAL del viaje. coverUrl viene
-        // vacío en /users/:id/trips —el trip se arma agregando journeys— y
-        // quedarse solo con él dejaba la rejilla en gris. El destino es el
-        // último recurso.
-        val portada = journey.pageThumbs?.firstOrNull()
-            ?: journey.coverUrl
-            ?: journey.destination?.coverUrl
-        portada?.let {
-            AsyncImage(
-                model = it, contentDescription = journey.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Text(
-            journey.destination?.name ?: journey.title.orEmpty(),
-            style = BuddyType.Caption2, color = Color.White, maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
-        )
-    }
-}
-
-@Composable
-private fun Seccion(titulo: String, cuenta: Int, contenido: @Composable () -> Unit) {
-    Spacer(Modifier.height(Spacing.lg))
-    Row(
-        Modifier.padding(horizontal = Spacing.edge, vertical = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(titulo, style = BuddyType.Eyebrow, letterSpacing = 2.sp, color = BuddyColor.InkMuted)
-        Text("$cuenta", style = BuddyType.Caption1, color = BuddyColor.InkFaint)
-    }
-    contenido()
-}
-
 @Composable
 private fun Estado(texto: String) {
     Text(
@@ -357,19 +254,6 @@ private fun Estado(texto: String) {
         style = BuddyType.Callout, color = BuddyColor.InkMuted, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.xxl),
     )
-}
-
-private fun metaLinea(state: UserProfileViewModel.State): String? {
-    if (!state.tripsConocidos) return null
-    val trips = state.journeys.size
-    val tripsLabel = if (trips == 1) "1 publicación" else "$trips publicaciones"
-    val stickers = state.stickers.size
-    val stickersLabel = when {
-        stickers == 0 -> null
-        stickers == 1 -> "1 sticker"
-        else -> "$stickers stickers"
-    }
-    return listOfNotNull(tripsLabel, stickersLabel).joinToString(" · ")
 }
 
 private val formatoMes = DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es", "PE"))

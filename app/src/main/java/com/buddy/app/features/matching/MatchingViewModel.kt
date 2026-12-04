@@ -154,8 +154,6 @@ class MatchingViewModel @Inject constructor(
         }
     }
 
-    fun clearPioneerConfirmation() { _pioneerConfirmation.value = null }
-
     private fun startRequest(destinationId: String?, category: String, description: String?, journeyId: String?) {
         viewModelScope.launch {
             // Esperar un cancel en vuelo: sin esto el POST puede llegar al

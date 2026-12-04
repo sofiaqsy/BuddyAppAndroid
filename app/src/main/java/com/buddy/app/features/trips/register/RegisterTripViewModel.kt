@@ -234,7 +234,6 @@ class RegisterTripViewModel @Inject constructor(
         val cur = it.selectedSpotIds
         it.copy(selectedSpotIds = if (id in cur) cur - id else if (it.spotCount < 10) cur + id else cur)
     }
-    fun clearSpots() = _state.update { it.copy(selectedSpotIds = emptyList(), customSpotLabels = emptyList()) }
 
     fun setSpotQuery(v: String) = _state.update { it.copy(spotQuery = v.take(60)) }
     fun removeSpotLabel(l: String) = _state.update { it.copy(customSpotLabels = it.customSpotLabels - l) }

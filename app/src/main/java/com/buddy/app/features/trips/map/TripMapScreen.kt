@@ -26,18 +26,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -188,8 +184,6 @@ fun TripMapScreen(
     /** Buddy aprobado: puede documentar lugares. Lo sabe quien contiene la
      *  pantalla —ya lo consulta para el CTA de Tu trip— y no se vuelve a pedir. */
     canRecommend: Boolean = false,
-    /** El editor de fotos, con el journey recién creado para este lugar. */
-    onOpenBook: (ApiJourney, Int, Boolean) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     /** Abierto desde "Recomendar un lugar": Fotos primero y "Añadir foto" va directo al selector. */
     recommendMode: Boolean = false,
@@ -366,7 +360,6 @@ fun TripMapScreen(
         }
     }
     /** Producto que la ficha muestra primero: el visor sigue el mismo orden. */
-    var productoPrimero by remember { mutableStateOf<String?>(null) }
 
     var buddies by remember { mutableStateOf<List<ApiPlaceBuddy>>(emptyList()) }
     var isLoadingBuddies by remember { mutableStateOf(true) }
@@ -442,11 +435,7 @@ fun TripMapScreen(
     // Como iOS: cada presentación con TODAS sus fotos, una tras otra; arriba el
     // nombre y "S/ 20 · 250 g · n de m". Abre en la foto que se tocó.
     productoAmpliado?.let { url ->
-        val entries = products.flatMap { p -> p.entries().map { p to it } }.let { all ->
-            // Mismo orden que el panel: el producto tocado en Inicio va primero.
-            val i = all.indexOfFirst { (p, pr) -> "${p.id}-${pr?.id ?: ""}" == productoPrimero }
-            if (i <= 0) all else listOf(all[i]) + all.filterIndexed { j, _ -> j != i }
-        }
+        val entries = products.flatMap { p -> p.entries().map { p to it } }
         // Una foto por tarjeta, la misma del panel (Keyla, 24 Nov 2026).
         val groups = entries.map { (p, pr) -> listOfNotNull(p.coverFor(pr)) }
         val pages = com.buddy.app.core.designsystem.components.ViewerPages.make(groups).filter { it.url != null }
@@ -816,7 +805,6 @@ fun TripMapScreen(
                         isLoadingProducts = isLoadingProducts,
                         expanded = sheet.expanded,
                         onOpenProductPhoto = { productoAmpliado = it },
-                        onFocus = { productoPrimero = it },
                         onAsk = { p, pr ->
                             val card = if (p == null) com.buddy.app.features.businesschat.BizCard(
                                 kind = "place", title = spot.name, subtitle = spot.categoryName, spotId = spot.id.lowercase())
@@ -992,37 +980,6 @@ private fun RailDeLugares(
                 spots.take(2).forEachIndexed { i, spot ->
                     PlacePhotoCard(spot = spot, index = i, isSelected = false, onClick = { onSelect(spot) }, width = cardW)
                 }
-            }
-        }
-    }
-}
-
-/** La foto sola, a pantalla completa sobre negro. Tocar en cualquier sitio
- *  cierra: no hay nada más que hacer aquí que mirar. */
-@Composable
-private fun FotoAmpliada(foto: FotoDeLugar, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            coil.compose.AsyncImage(
-                model = foto.url,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (foto.autor != null) {
-                Text(
-                    "Foto de ${foto.autor}",
-                    style = BuddyType.Caption1, color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 40.dp),
-                )
             }
         }
     }

@@ -70,7 +70,6 @@ class TripsViewModel @Inject constructor(
         /** Spots curados a la redonda: SON las opciones de la primera pantalla,
          *  así que se piden al abrir la hoja y no al tocar un botón. */
         val nearbySpots: List<com.buddy.app.features.home.data.ApiNearbySpot> = emptyList(),
-        val isPrefetchingNearby: Boolean = false,
         /** Dónde está el buddy al abrir la hoja: el mapa de "Buscar en el
          *  mapa" nace centrado ahí. */
         val shareLugarLat: Double? = null,
@@ -257,19 +256,15 @@ class TripsViewModel @Inject constructor(
      */
     private fun prefetchNearby() {
         viewModelScope.launch {
-            _state.update { it.copy(isPrefetchingNearby = true) }
             val inicio = android.os.SystemClock.elapsedRealtime()
             val loc = locationProvider.currentLocation()
             Log.d(TAG, "prefetchNearby: ubicación ${if (loc != null) "(${loc.lat},${loc.lng})" else "NULL"} en ${android.os.SystemClock.elapsedRealtime() - inicio}ms")
-            if (loc == null) {
-                _state.update { it.copy(isPrefetchingNearby = false) }
-                return@launch
-            }
+            if (loc == null) return@launch
             val spots = runCatching { api.nearbySpots(loc.lat, loc.lng).spots }.getOrDefault(emptyList())
             val cats = runCatching { api.spotCategories().categories }.getOrDefault(emptyList())
             _state.update {
                 it.copy(
-                    nearbySpots = spots, spotCategories = cats, isPrefetchingNearby = false,
+                    nearbySpots = spots, spotCategories = cats,
                     shareLugarLat = loc.lat, shareLugarLng = loc.lng,
                 )
             }
@@ -398,19 +393,6 @@ class TripsViewModel @Inject constructor(
         }
     }
 
-    /** Requiere permiso de ubicación ya concedido — TripsScreen lo pide antes de llamar esto. */
-    fun shareCurrentLocation() {
-        if (_state.value.isSharingLugar) return
-        viewModelScope.launch {
-            val loc = locationProvider.currentLocation()
-            if (loc == null) {
-                _state.update { it.copy(shareLugarError = "No pudimos obtener tu ubicación. Activa el GPS o busca el lugar manualmente.") }
-                return@launch
-            }
-            shareLugar { tripRepo.shareLugar(lat = loc.lat, lng = loc.lng) }
-        }
-    }
-
 
     private fun shareLugar(create: suspend () -> ApiJourney) {
         if (_state.value.isSharingLugar) return
@@ -428,9 +410,6 @@ class TripsViewModel @Inject constructor(
                 }
         }
     }
-
-    /** Consumido por TripsScreen tras abrir el editor Memoir con el journey creado. */
-    fun consumeSharedLugarJourney() = _state.update { it.copy(sharedLugarJourney = null) }
 
     companion object { private const val TAG = "TripsVM" }
 }

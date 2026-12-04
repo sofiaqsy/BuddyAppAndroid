@@ -169,14 +169,6 @@ data class ApiHelpRequest(
     val description: String? = null,
 )
 
-// GET /places/:id/recent-help — actividad local en un destino
-@Serializable
-data class ApiRecentHelp(
-    val id: String,
-    @SerialName("completed_at") val completedAt: String? = null,
-    val buddy: ApiUserRef? = null,
-)
-
 // GET /community/pulse — pulso global de la red cuando no hay actividad local
 @Serializable
 data class ApiPulseItem(
@@ -197,18 +189,6 @@ data class ApiPulseItem(
     @SerialName("buddy_avatar_url") val buddyAvatarUrl: String? = null,
 ) {
     val id: String get() = "$type-$city-${at ?: 0}-${buddyId ?: ""}"
-
-    companion object {
-        /** Filas de relleno para el esqueleto.
-         *
-         *  Con textos de largo realista: el redacted dibuja una barra del ancho
-         *  del texto, así que con marcadores cortos el bloque no reservaría el
-         *  alto real de dos líneas y todo saltaría al llegar los datos. */
-        fun placeholders(n: Int = 3): List<ApiPulseItem> = (0 until n).map { i ->
-            ApiPulseItem(type = "helped", city = "Ciudad", at = null,
-                         category = "general", buddyName = "Nombre")
-        }
-    }
 }
 
 @Serializable
@@ -274,23 +254,6 @@ data class ApiPlaceCard(
             return if (destinationName != null) "$buddyCount $noun en $destinationName"
             else "$buddyCount $noun"
         }
-
-    companion object {
-        /** Tarjetas de relleno para el esqueleto: permiten dibujar el carrusel
-         *  REAL en vez de una silueta parecida. Cualquier réplica hecha a mano
-         *  se desalinea y el layout salta al llegar los datos.
-         *
-         *  coverUrl nulo a propósito — el placeholder de la imagen ya se pinta
-         *  solo, y una URL falsa dispararía una petición condenada a fallar. */
-        fun placeholders(n: Int = 3): List<ApiPlaceCard> = (0 until n).map { i ->
-            ApiPlaceCard(
-                id = "placeholder-$i",
-                name = "Nombre del lugar",
-                coverAuthorName = "Buddy",
-                category = "Categoría",
-            )
-        }
-    }
 }
 
 @Serializable

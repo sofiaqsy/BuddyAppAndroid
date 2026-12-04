@@ -96,14 +96,6 @@ class TripBookState(
 
     // ── Navegación entre páginas dentro del editor ───────────────────────────
 
-    fun navigateToNext() {
-        if (currentPageIndex < pages.size - 1) switchPage(currentPageIndex + 1)
-    }
-
-    fun navigateToPrevious() {
-        if (currentPageIndex > 0) switchPage(currentPageIndex - 1)
-    }
-
     /** Tocar una miniatura de la tira «PÁGINAS» (iOS goToPage). */
     fun goToPage(index: Int) {
         if (index !in pages.indices || index == currentPageIndex) return
@@ -197,15 +189,6 @@ class TripBookState(
         vmCache[newPage.id] = newCanvas
         editingCanvas = newCanvas
         isEditing = true
-        saveAsync()
-    }
-
-    fun deletePage(index: Int) {
-        if (pages.size <= 1) return
-        vmCache.remove(pages[index].id)
-        pages.removeAt(index)
-        if (currentPageIndex >= pages.size) currentPageIndex = pages.size - 1
-        if (isEditing) isEditing = false
         saveAsync()
     }
 

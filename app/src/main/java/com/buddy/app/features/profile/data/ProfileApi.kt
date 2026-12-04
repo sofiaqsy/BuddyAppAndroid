@@ -50,10 +50,6 @@ interface ProfileApi {
     @POST("buddy/me")
     suspend fun becomeBuddy(): ApiBuddyMe
 
-    /** Portadas publicadas de un journey — para el visor de historia. */
-    @GET("journeys/{id}/pages")
-    suspend fun journeyPages(@Path("id") journeyId: String): List<ApiJourneyPage>
-
     /** Despublica un journey del perfil (cancelled + is_public=false). */
     /** Cancela el VIAJE completo: sus lugares y los apoyos en curso.
      *
@@ -111,13 +107,6 @@ interface ProfileApi {
 
 @Serializable
 data class AvatarResponse(@SerialName("avatar_url") val avatarUrl: String)
-
-@Serializable
-data class ApiJourneyPage(
-    val id: String,
-    @SerialName("page_index") val pageIndex: Int = 0,
-    @SerialName("thumbnail_url") val thumbnailUrl: String,
-)
 
 @Serializable data class BioBody(val bio: String)
 

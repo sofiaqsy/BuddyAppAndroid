@@ -61,13 +61,6 @@ class TouristPlaceLogicTest {
                                                  nowText = { "Cerrado ahora · abre mañana 8:00 a. m." }))
     }
 
-    @Test fun howToGet_needsStepsOrSignal() {
-        assertFalse(TouristPlaceLogic.showsHowToGet(null))
-        assertFalse(TouristPlaceLogic.showsHowToGet(VisitInfo()))
-        assertTrue(TouristPlaceLogic.showsHowToGet(VisitInfo(hasSignal = false)))
-        assertTrue(TouristPlaceLogic.showsHowToGet(VisitInfo(steps = listOf(VisitStep("Desde la plaza")))))
-    }
-
     @Test fun nearby_businessesWithin1km_closestFirst_max6() {
         // 0.001° de latitud ≈ 111 m.
         val far = card("lejos", "Cafeterías", 0.0095)          // ≈ 1.06 km: fuera

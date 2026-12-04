@@ -44,22 +44,17 @@ class InicioRowsLogicTest {
         assertEquals(10, r.size); assertEquals("p12", r.first().id)
     }
     @Test fun iconKey_orderMatters() {
-        assertEquals("tree", InicioRowsLogic.iconKey("Fincas cafetaleras"))
-        assertEquals("flame", InicioRowsLogic.iconKey("Tostadurías"))
-        assertEquals("cup", InicioRowsLogic.iconKey("Cafeterías"))
-        assertEquals("bag", InicioRowsLogic.iconKey("Productos locales"))
-        assertEquals("more", InicioRowsLogic.iconKey("Otro"))
+        assertEquals("tree", com.buddy.app.core.designsystem.CategoryIcons.key("Fincas cafetaleras"))
+        assertEquals("flame", com.buddy.app.core.designsystem.CategoryIcons.key("Tostadurías"))
+        assertEquals("cup", com.buddy.app.core.designsystem.CategoryIcons.key("Cafeterías"))
+        assertEquals("bag", com.buddy.app.core.designsystem.CategoryIcons.key("Productos locales"))
+        assertEquals("more", com.buddy.app.core.designsystem.CategoryIcons.key("Otro"))
     }
     @Test fun rotated_stableForSameToken_sameItems() {
         val c = (1..6).map { card("p$it") }
         assertEquals(InicioRowsLogic.rotated(c, 1), InicioRowsLogic.rotated(c, 1))
         assertEquals(c.toSet(), InicioRowsLogic.rotated(c, 2).toSet())
-    }
-    @Test fun productLine() {
-        assertEquals("Tiene: Cafe Tostado · S/ 10.00", InicioRowsLogic.productLine("Cafe Tostado", 10.0))
-        assertEquals("Tiene: Miel", InicioRowsLogic.productLine("Miel", null))
-    }
-    // Productos locales: dos productos de la misma tienda nunca seguidos.
+    }    // Productos locales: dos productos de la misma tienda nunca seguidos.
     @Test fun interleave_alternatesStores() {
         val a = listOf("a1", "a2", "a3"); val b = listOf("b1", "b2")
         assertEquals(listOf("a1", "b1", "a2", "b2", "a3"), InicioRowsLogic.interleaveByStore(listOf(a, b), { it.take(1) }))

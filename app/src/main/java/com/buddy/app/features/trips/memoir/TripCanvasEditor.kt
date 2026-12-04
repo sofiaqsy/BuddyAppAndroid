@@ -3,7 +3,6 @@ package com.buddy.app.features.trips.memoir
 import android.graphics.ImageDecoder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -55,12 +54,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.ArrowCircleUp
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CopyAll
 import androidx.compose.material.icons.filled.Crop
@@ -68,7 +62,6 @@ import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image as ImageIcon
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -111,7 +104,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class ActivePanel { NONE, EDGE, BORDER, LAYOUT, STICKERS }
@@ -322,15 +314,6 @@ fun TripCanvasEditor(
                 if (bmp != null) canvas.addPhoto(bmp)
             }
         }
-    }
-    fun launchCamera() {
-        val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = java.io.File(dir, "capture_${System.currentTimeMillis()}.jpg")
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file,
-        )
-        cameraUri = uri
-        cameraLauncher.launch(uri)
     }
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF141414))) {
@@ -1328,41 +1311,6 @@ private fun PageStrip(
             Text("Página", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
-}
-
-@Composable
-private fun PillNav(icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(width = 52.dp, height = 60.dp)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.25f))
-    }
-}
-
-@Composable
-private fun PillAction(icon: ImageVector, label: String, tint: Color = Color.White, width: androidx.compose.ui.unit.Dp = 68.dp, onClick: () -> Unit) {
-    // Botón principal (verde) con fondo blanco, como iOS: verde sobre negro no se leía.
-    val main = tint == BuddyColor.Brand
-    Column(
-        Modifier
-            .then(if (main) Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color.White) else Modifier)
-            .size(width = if (main) 72.dp else width, height = if (main) 52.dp else 60.dp)
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 10.sp, color = tint, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun PillDivider() {
-    Box(Modifier.width(0.5.dp).height(28.dp).background(Color.White.copy(alpha = 0.15f)))
 }
 
 @Composable

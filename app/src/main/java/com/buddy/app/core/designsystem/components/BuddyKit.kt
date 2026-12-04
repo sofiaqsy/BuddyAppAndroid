@@ -3,7 +3,6 @@ package com.buddy.app.core.designsystem.components
 import android.view.HapticFeedbackConstants
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,16 +18,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,19 +118,6 @@ fun CategoryGlyph(
     }
 }
 
-/** Ícono a partir de una clave ya resuelta (CategoryIcons.key): pines que guardan solo la clave. */
-@Composable
-fun GlyphIcon(key: String, modifier: Modifier = Modifier, size: Dp = 20.dp, color: Color = BuddyColor.Verde900) {
-    val icon = CategoryIcons.buddyIconForKey(key)
-    if (icon != null) {
-        BuddyIcon(icon, modifier, size, color)
-    } else {
-        Box(modifier.size(size), contentAlignment = Alignment.Center) {
-            Icon(CategoryIcons.materialForKey(key), contentDescription = null, tint = color, modifier = Modifier.size(size * 0.8f))
-        }
-    }
-}
-
 /**
  * El ícono de ubicación de toda la app: gota con hueco (iOS LocationPin). [height] es
  * la altura; el ancho sigue la proporción 11:14. Verde Buddy; blanco solo sobre color.
@@ -189,65 +171,6 @@ fun CircleBackButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: 
 }
 
 // ── Pin del mapa ────────────────────────────────────────────────────
-
-/** Gota del pin (retícula 48 × 56 del diseño). La punta queda abajo al centro. */
-val DropShape = GenericShape { size, _ ->
-    val sx = size.width / 48f; val sy = size.height / 56f
-    moveTo(24 * sx, 54 * sy)
-    cubicTo(24 * sx, 54 * sy, 42 * sx, 38.5f * sy, 42 * sx, 24 * sy)
-    arcTo(Rect(Offset(24 * sx, 24 * sy), 18 * sx), 0f, -180f, false)
-    cubicTo(6 * sx, 38.5f * sy, 24 * sx, 54 * sy, 24 * sx, 54 * sy)
-    close()
-}
-
-/**
- * Pin de mapa de Buddy: gota verde Buddy, ícono en blanco y semilla terracota.
- * Seleccionado: gota terracota, más grande y con su nombre encima. La punta marca el lugar.
- * @param category categoría del lugar (se usa su ícono de Buddy si existe).
- * @param alwaysShowsLabel muestra el nombre aunque no esté seleccionado (p. ej. al elegir dónde recomendar).
- */
-@Composable
-fun BuddyDropPin(
-    category: String,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    label: String? = null,
-    alwaysShowsLabel: Boolean = false,
-) {
-    val width by animateDpAsState(if (selected) 54.dp else 40.dp, spring(dampingRatio = 0.8f, stiffness = 400f), label = "pinWidth")
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!label.isNullOrEmpty() && (selected || alwaysShowsLabel)) {
-            val shape = RoundedCornerShape(if (selected) 12.dp else 9.dp)
-            Text(
-                label,
-                style = TextStyle(fontSize = if (selected) 13.sp else 11.sp, fontWeight = FontWeight.SemiBold),
-                color = BuddyColor.Verde900, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 170.dp)
-                    .shadow(5.dp, shape, spotColor = BuddyColor.Verde900.copy(alpha = 0.14f))
-                    .background(Color.White, shape)
-                    .padding(horizontal = if (selected) 12.dp else 8.dp, vertical = if (selected) 7.dp else 4.dp),
-            )
-        }
-        Box(
-            Modifier.size(width = width, height = width * 56f / 48f)
-                .shadow(3.dp, DropShape, spotColor = BuddyColor.Verde950.copy(alpha = 0.25f))
-                .background(if (selected) BuddyColor.Terracotta else BuddyColor.Verde900, DropShape),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val icon = remember(category) { CategoryIcons.buddyIcon(category) }
-            Box(Modifier.padding(top = width * 0.25f)) {
-                if (icon != null) {
-                    BuddyIcon(icon, size = width * 0.5f, color = Color.White,
-                              seedColor = if (selected) BuddyColor.Verde900 else BuddyColor.Terracota300, duotone = false)
-                } else {
-                    Box(Modifier.size(width * 0.5f), contentAlignment = Alignment.Center) {
-                        Icon(CategoryIcons.material(category), null, tint = Color.White, modifier = Modifier.size(width * 0.4f))
-                    }
-                }
-            }
-        }
-    }
-}
 
 // ── Chips, pestañas y etiquetas ─────────────────────────────────────
 

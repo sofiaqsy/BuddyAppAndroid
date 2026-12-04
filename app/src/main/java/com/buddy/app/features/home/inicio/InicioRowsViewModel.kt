@@ -4,13 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.buddy.app.core.data.model.ApiDestination
 import com.buddy.app.features.home.data.HomeApi
-import com.buddy.app.features.home.data.ProductHit
 import com.buddy.app.features.trips.map.MapApi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,8 +33,6 @@ class InicioRowsViewModel @Inject constructor(
 
     data class UiState(
         val query: String = "",
-        /** id del lugar en minúsculas -> productos que coinciden. */
-        val productHits: Map<String, List<ProductHit>> = emptyMap(),
         val hero: ApiDestination? = null,
         val reshuffleToken: Int = 0,
         /** Fila "Productos locales": una tarjeta por presentación, tiendas intercaladas. */
@@ -57,19 +53,6 @@ class InicioRowsViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(UiState(hero = cachedHero()))
     val state: StateFlow<UiState> = _state.asStateFlow()
-    private var searchJob: Job? = null
-
-    fun onQueryChange(q: String) {
-        _state.update { it.copy(query = q) }
-        searchJob?.cancel()
-        val t = q.trim()
-        if (t.length < 2) { _state.update { it.copy(productHits = emptyMap()) }; return }
-        searchJob = viewModelScope.launch {
-            delay(300)   // espera a que deje de escribir (igual que iOS)
-            val hits = runCatching { homeApi.productSearch(t).results }.getOrNull() ?: return@launch
-            _state.update { s -> s.copy(productHits = hits.associate { it.spotId.lowercase() to it.products }) }
-        }
-    }
 
     fun loadHero(destinationId: String?) {
         if (destinationId == null || _state.value.hero?.id == destinationId) return

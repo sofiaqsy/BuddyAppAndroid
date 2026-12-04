@@ -9,7 +9,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +68,6 @@ import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyType
 import com.buddy.app.core.designsystem.components.FollowViewer
 import com.buddy.app.core.designsystem.components.photoSourceModifier
-import com.buddy.app.features.home.inicio.categoryIcon
 
 /** Alto de una foto de la pestaña Fotos: mismo ancho que un producto, más alta. */
 private val FotoAlto = 160.dp
@@ -100,8 +98,6 @@ fun PlaceGuideDetail(
     gridState: LazyGridState,
     /** "Preguntar al negocio": con la tarjeta del producto, o null para el lugar. */
     onAsk: (FincasProduct?, FincasProduct.Presentation?) -> Unit = { _, _ -> },
-    /** El producto que va primero (tocado en Inicio), para que el visor use el mismo orden. */
-    onFocus: (String?) -> Unit = {},
     /** Desde "Recomendar un lugar": abre en Fotos con "Añadir foto" (Keyla, 25 Nov 2026). */
     startOnPhotos: Boolean = false,
     /** El panel sube a pantalla completa (al abrir la semana del horario). */
@@ -116,8 +112,6 @@ fun PlaceGuideDetail(
     if (isLoadingProducts) sawLoading = true
     val noProducts = sawLoading && !isLoadingProducts && products.isEmpty()
     LaunchedEffect(spot.id, noProducts) { if (noProducts && !userPickedTab && tab == 0) tab = 2 }
-    val focus = remember(spot.id) { ProductFocus.take(spot.id) }
-    LaunchedEffect(spot.id, focus) { onFocus(focus) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -186,7 +180,7 @@ fun PlaceGuideDetail(
         HorizontalDivider(color = BuddyColor.Hairline)
 
         when (tab) {
-            0 -> ProductosTab(products, isLoadingProducts, expanded, onOpenProductPhoto, gridState, focus, onAsk)
+            0 -> ProductosTab(products, isLoadingProducts, expanded, onOpenProductPhoto, gridState, onAsk)
             1 -> InfoTabNew(spot, canAsk = products.isNotEmpty(), onExpandPanel = onExpandPanel) { onAsk(null, null) }
             else -> FotosTab(fotos, isLoadingFotos, canRecommend, expanded, onAddPhoto, onOpenPhoto, gridState)
         }
@@ -236,26 +230,9 @@ private fun ProductosTab(
     expanded: Boolean,
     onOpenPhoto: (String) -> Unit,
     gridState: LazyGridState,
-    focus: String? = null,
     onAsk: (FincasProduct?, FincasProduct.Presentation?) -> Unit = { _, _ -> },
 ) {
-    val entries = remember(products, focus) {
-        val all = products.flatMap { p -> p.entries().map { p to it } }
-        // El producto tocado en Inicio va primero.
-        val i = all.indexOfFirst { (p, pr) -> "${p.id}-${pr?.id ?: ""}" == focus }
-        if (i <= 0) all else listOf(all[i]) + all.filterIndexed { j, _ -> j != i }
-    }
-    // Tocar un producto en Inicio: además de ir primero, su foto se abre a
-    // pantalla completa una vez (iOS, 24 Nov 2026).
-    var focusOpened by remember(focus) { mutableStateOf(false) }
-    LaunchedEffect(entries, focus) {
-        if (focus == null || focusOpened) return@LaunchedEffect
-        val e = entries.firstOrNull { (p, pr) -> "${p.id}-${pr?.id ?: ""}" == focus } ?: return@LaunchedEffect
-        val url = e.first.coverFor(e.second) ?: return@LaunchedEffect
-        focusOpened = true
-        kotlinx.coroutines.delay(350)   // que la tarjeta exista y el visor crezca desde ella
-        onOpenPhoto(url)
-    }
+    val entries = remember(products) { products.flatMap { p -> p.entries().map { p to it } } }
     val owner = LocalOwnerActions.current
     when {
         isLoading -> Cargando()

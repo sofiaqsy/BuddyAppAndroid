@@ -26,7 +26,6 @@ import javax.inject.Singleton
 class TravelerRepository @Inject constructor(
     private val api: AuthApi,
     private val store: SessionStore,
-    private val journeysStore: com.buddy.app.core.data.store.JourneysStore,
 ) {
     private val mutex = Mutex()
 
@@ -167,11 +166,6 @@ class TravelerRepository @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "logout server-side falló: ${e.message}")
         }
-    }
-
-    suspend fun clearSession() {
-        store.clear()
-        journeysStore.clear()
     }
 
     companion object { private const val TAG = "TravelerRepo" }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
@@ -69,8 +68,6 @@ fun BuddyRoot() {
     LaunchedEffect(selectedTab) {
         if (pagerState.settledPage != selectedTab.ordinal && !pagerState.isScrollInProgress) goTo(selectedTab)
     }
-    // Conserva el estado de cada tab mientras no está en pantalla.
-    val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     // Tap en notificación push (ej. "buddy_approved") — ver PendingTabNavigation.
     val pendingTab by PendingTabNavigation.target.collectAsState()
     LaunchedEffect(pendingTab) {
@@ -282,7 +279,6 @@ fun BuddyRoot() {
             AppTab.Inicio -> InicioScreen(
                 Modifier.padding(bottom = padding.calculateBottomPadding()),
                 reselectToken = inicioReselect,
-                onOpenTrips = { selectedTab = AppTab.Trips },
                 onOpenConexiones = { selectedTab = AppTab.Conexiones },
                 onOpenChat = { matchId, category ->
                     openChatCategory = category
@@ -323,10 +319,8 @@ fun BuddyRoot() {
                 onOpenPlace = abrirLugar,
             ) else YoScreen(
                 modifier,
-                onOpenTrips = { misTripsOpen = true },
                 onOpenTripEditor = { workspaceJourney = it },
                 onRecommendPlace = recommendPlace,
-                onOpenPlace = abrirLugar,
                 onOpenBook = { journey, page, isStandaloneShare ->
                     bookJourney = Triple(journey, page, isStandaloneShare)
                 },
@@ -453,7 +447,6 @@ fun BuddyRoot() {
                 val fondo = when (screen) {
                     is com.buddy.app.features.place.PlaceNav.Screen.Chat,
                     is com.buddy.app.features.place.PlaceNav.Screen.Traveler -> BuddyColor.Canvas
-                    is com.buddy.app.features.place.PlaceNav.Screen.Listado,
                     is com.buddy.app.features.place.PlaceNav.Screen.Transport -> BuddyColor.Hueso
                     else -> BuddyColor.Lienzo
                 }
@@ -508,10 +501,6 @@ fun BuddyRoot() {
                                 initialSpotId = screen.route.spotId,
                                 initialSpot = screen.route.spot,
                                 canRecommend = conexionesState.isApprovedBuddy || screen.route.recommend,
-                                onOpenBook = { j, page, isStandaloneShare ->
-                                    place.back()
-                                    bookJourney = Triple(j, page, isStandaloneShare)
-                                },
                                 onBack = { place.back() },
                             )
                         // El mapa con el lugar elegido (mapa pequeño de «Cómo llegar»).
@@ -538,14 +527,6 @@ fun BuddyRoot() {
                             com.buddy.app.features.business.BusinessNoPlaceScreen(route = screen.route, onClose = { place.back() })
                         is com.buddy.app.features.place.PlaceNav.Screen.BusinessAddLocation ->
                             com.buddy.app.features.business.BusinessAddLocationScreen(route = screen.route, onClose = { place.back() })
-                        // Una lista de lugares encima de la ficha (iOS ListadoView).
-                        is com.buddy.app.features.place.PlaceNav.Screen.Listado ->
-                            com.buddy.app.features.home.inicio.ListadoScreen(
-                                route = screen.route,
-                                onClose = { place.back() },
-                                onOpenPlace = abrirLugar,
-                                onOpenSearch = { place.back() },
-                            )
                     }
                 }
                 Box(Modifier.fillMaxSize().background(fondo).pointerInput(Unit) {}
@@ -638,43 +619,3 @@ private val SwallowHorizontal = object : androidx.compose.ui.input.nestedscroll.
     override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
         androidx.compose.ui.unit.Velocity(available.x, 0f)
 }
-
-/**
- * Entrada de la pestaña como iOS (Keyla, 29 Nov 2026): al llegar, el contenido aparece
- * con un fundido de 220 ms y sube 6 dp. Solo cambia la capa (graphicsLayer): nada se
- * recompone ni se recarga. Con las animaciones del sistema apagadas: solo el fundido, más corto.
- */
-@Composable
-private fun Modifier.tabEntrance(visible: Boolean): Modifier {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val reduceMotion = remember {
-        android.provider.Settings.Global.getFloat(ctx.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
-    val progress = remember { androidx.compose.animation.core.Animatable(1f) }
-    var first by remember { mutableStateOf(true) }
-    androidx.compose.runtime.LaunchedEffect(visible) {
-        if (first) { first = false; return@LaunchedEffect }
-        if (!visible) return@LaunchedEffect
-        progress.snapTo(0f)
-        progress.animateTo(1f, androidx.compose.animation.core.tween(
-            if (reduceMotion) 140 else 220,
-            easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)))
-    }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    return this.then(Modifier.graphicsLayer {
-        val p = progress.value
-        alpha = 0.15f + 0.85f * p
-        translationY = if (reduceMotion) 0f else with(density) { 6.dp.toPx() } * (1f - p)
-    })
-}
-
-private fun Modifier.soloSiVisible(visible: Boolean): Modifier =
-    this.then(
-        Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            layout(placeable.width, placeable.height) {
-                if (visible) placeable.place(0, 0)
-            }
-        },
-    )

@@ -76,8 +76,6 @@ object InicioRowsLogic {
         return byName + byProduct
     }
 
-    fun cardText(c: ApiPlaceCard) = "${c.name} ${c.category ?: ""}"
-
     /** Lugares de la zona; si ninguno está cerca (otra ciudad, sin GPS), todos. */
     fun local(cards: List<ApiPlaceCard>, onlyHere: Boolean = false): List<ApiPlaceCard> {
         // Los que entregan aquí cuentan como de la zona (iOS, «A domicilio»).
@@ -119,13 +117,6 @@ object InicioRowsLogic {
         if (m < 1000) return "$m m"
         return String.format(Locale.US, "%.1f km", m / 1000.0)
     }
-
-    /** Clave del ícono de categoría (iOS CategoryIcon; el orden importa). */
-    /** Clave del ícono de categoría: la regla vive en el sistema de diseño (CategoryIcons). */
-    fun iconKey(category: String): String = com.buddy.app.core.designsystem.CategoryIcons.key(category)
-
-    fun productLine(name: String, price: Double?): String =
-        "Tiene: " + name + (price?.let { String.format(Locale.US, " · S/ %.2f", it) } ?: "")
 
     /**
      * Intercala por tienda (Keyla, 23 Nov 2026): una de cada tienda por vuelta,

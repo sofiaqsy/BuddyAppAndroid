@@ -46,27 +46,6 @@ class TripRepository @Inject constructor(
         api.createJourney(CreateJourneyBody(destinationId = destinationId, placeId = placeId, lat = lat, lng = lng))
 
     /**
-     * Espejo de ensureActiveTripForGPS (iOS): flujo pioneer sin destino curado.
-     * Resuelve/crea el Place con las coords y reusa o crea el journey GPS-only.
-     */
-    suspend fun ensureActiveTripForGps(lat: Double, lng: Double): ApiJourney {
-        val place = api.resolvePlace(com.buddy.app.features.home.data.ResolveRequest(lat, lng))
-        val journeys = runCatching { api.myJourneys() }.getOrDefault(emptyList())
-        val existing = journeys.firstOrNull {
-            it.status in listOf("active", "planning") && it.destination == null
-        }
-        if (existing != null) {
-            if (existing.status != "active") {
-                runCatching { api.updateJourneyStatus(existing.id, JourneyStatusBody("active")) }
-            }
-            return existing
-        }
-        val created = api.createJourney(CreateJourneyBody(placeId = place.id, lat = lat, lng = lng))
-        runCatching { api.updateJourneyStatus(created.id, JourneyStatusBody("active")) }
-        return created
-    }
-
-    /**
      * "Compartir un lugar" (Fase 2 de Buddy Community Places) — espejo de
      * createJourney(..., attachToTrip: false) en APIClient.swift. El journey
      * nace con trip_id=null a propósito: nunca participa del PATCH /trips/:id

@@ -2,12 +2,10 @@ package com.buddy.app.core.location
 
 import com.buddy.app.core.data.model.ApiPlaceCard
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -57,13 +55,6 @@ object DistanceResolver {
         val pLng = place.lng ?: return null
         return meters(lat, lng, pLat, pLng)
     }
-
-    /** Cambio mínimo para actualizar la etiqueta: 15 % con piso de 5 m y techo
-     *  de 50 m. Un umbral fijo de 20 m se sentía lento a 25-30 m del lugar. */
-    fun minChange(shown: Double): Double = min(50.0, max(5.0, shown * 0.15))
-
-    fun shouldUpdate(shown: Double?, new: Double): Boolean =
-        shown == null || abs(new - shown) >= minChange(shown)
 
     fun isHere(wasHere: Boolean, distance: Double?, isNearest: Boolean): Boolean {
         if (!isNearest || distance == null) return false

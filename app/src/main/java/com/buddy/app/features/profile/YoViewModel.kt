@@ -50,10 +50,6 @@ class YoViewModel @Inject constructor(
         /** No hubo señal y no había nada guardado: Yo muestra «Reintentar». */
         val loadFailed: Boolean = false,
     ) {
-        /** "N trips" — igual que metaLine (iOS). Sin la cuenta de stickers:
-         *  la sección salió del perfil y contar algo que no se ve confunde. */
-        val metaLine: String
-            get() = if (journeys.size == 1) "1 publicación" else "${journeys.size} publicaciones"
     }
 
     private val _state = MutableStateFlow(State())
@@ -199,17 +195,6 @@ class YoViewModel @Inject constructor(
     }
 
     fun dismissAvatarError() = _state.update { it.copy(avatarUploadFailed = false) }
-
-    /**
-     * Portadas para el visor de historia — espejo del .task de StoryViewerSheet
-     * (iOS): usa page_thumbs si vienen en el journey; si no, las pide al server.
-     */
-    suspend fun storyThumbs(journey: ApiJourney): List<String> {
-        journey.pageThumbs?.takeIf { it.isNotEmpty() }?.let { return it }
-        return runCatching { api.journeyPages(journey.id).sortedBy { it.pageIndex }.map { it.thumbnailUrl } }
-            .onFailure { Log.e(TAG, "journeyPages failed", it) }
-            .getOrDefault(emptyList())
-    }
 
     /**
      * Elimina una publicación del perfil — optimista: sale del grid al

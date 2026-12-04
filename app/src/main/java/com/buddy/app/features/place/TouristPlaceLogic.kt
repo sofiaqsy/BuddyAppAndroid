@@ -54,9 +54,6 @@ object TouristPlaceLogic {
         return open to if (open) "Abierto hoy · ${HoursSummary.time(d.from)} – ${HoursSummary.time(d.to)}" else nowText(h)
     }
 
-    /** «Cómo llegar · PASO A PASO» se muestra con pasos o con el dato de señal. */
-    fun showsHowToGet(v: VisitInfo?): Boolean = v != null && (v.steps.isNotEmpty() || v.hasSignal != null)
-
     /** Distancia en metros entre dos puntos (haversine). */
     fun meters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
         val r = 6_371_008.8

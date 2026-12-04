@@ -260,11 +260,6 @@ class CanvasState {
 
     // ── Transforms ───────────────────────────────────────────────────────────
 
-    fun setPosition(id: String, x: Float, y: Float) {
-        val i = index(id) ?: return
-        items[i] = items[i].copy(x = x, y = y)
-    }
-
     /**
      * Aplica el gesto usando la posición CRUDA acumulada del drag (rawX/rawY),
      * como iOS: el snap solo afecta lo que se muestra, nunca el acumulado —

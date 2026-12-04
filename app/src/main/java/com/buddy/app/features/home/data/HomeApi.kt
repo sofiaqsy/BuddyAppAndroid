@@ -5,7 +5,6 @@ import com.buddy.app.core.data.model.ApiJourney
 import com.buddy.app.core.data.model.ApiLocationResolution
 import com.buddy.app.core.data.model.ApiPlaceContext
 import com.buddy.app.core.data.model.ApiPlaceResult
-import com.buddy.app.core.data.model.ApiRecentHelp
 import com.buddy.app.core.data.model.ApiPulseResponse
 import com.buddy.app.core.data.model.FeedPage
 import kotlinx.serialization.Serializable
@@ -18,10 +17,6 @@ import retrofit2.http.Query
 
 /** Endpoints del Home — los mismos que dispara InicioView al aparecer. */
 interface HomeApi {
-
-    /** Búsqueda dentro de los productos de los negocios (igual que iOS). */
-    @GET("integrations/fincas/product-search")
-    suspend fun productSearch(@retrofit2.http.Query("q") q: String): ProductSearchResponse
 
     // ── Preguntar al negocio (chat visitante ↔ negocio), igual que iOS ──────
     @POST("integrations/business-chat/start")
@@ -170,16 +165,6 @@ interface HomeApi {
 
     // ── Comunidad viva (recent help + pulse) ────────────────────────────
 
-    /**
-     * GET /matching/recent-help/{destinationId} — actividad reciente en un destino.
-     *
-     * La ruta es la de matching, no /places/{id}/recent-help: esa no existe en
-     * buddy-core y devolvía 404 en silencio (runCatching lo tragaba), así que
-     * "Comunidad viva" salía siempre vacía en Android. iOS ya usaba esta.
-     */
-    @GET("matching/recent-help/{id}")
-    suspend fun recentHelpByPlace(@Path("id") placeId: String): List<ApiRecentHelp>
-
     /** GET /community/pulse — pulso global cuando no hay actividad local. */
     @GET("community/pulse")
     suspend fun communityPulse(): ApiPulseResponse
@@ -326,13 +311,3 @@ data class ApiSpotRef(
     @kotlinx.serialization.SerialName("cover_url") val coverUrl: String? = null,
     val status: String? = null,
 )
-
-
-@kotlinx.serialization.Serializable
-data class ProductSearchResponse(val results: List<ProductSearchHit> = emptyList())
-
-@kotlinx.serialization.Serializable
-data class ProductSearchHit(val spotId: String, val products: List<ProductHit> = emptyList())
-
-@kotlinx.serialization.Serializable
-data class ProductHit(val id: String, val name: String, val price: Double? = null)

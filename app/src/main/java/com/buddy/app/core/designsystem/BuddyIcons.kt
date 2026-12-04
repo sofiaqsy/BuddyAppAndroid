@@ -130,20 +130,6 @@ object CategoryIcons {
         return rules.firstOrNull { (keys, _) -> keys.any { it in n } }?.second ?: "more"
     }
 
-    /** El ícono propio para una clave ya resuelta (iOS buddyIcon(forSymbol:)): pines que guardan solo la clave. */
-    fun buddyIconForKey(key: String): BuddyIconName? = when (key) {
-        "tree" -> BuddyIconName.Fincas
-        "flame" -> BuddyIconName.Tostadurias
-        "cup" -> BuddyIconName.Cafeterias
-        "fork" -> BuddyIconName.Restaurantes
-        "bed" -> BuddyIconName.Hospedaje
-        "bag" -> BuddyIconName.Productos
-        "car" -> BuddyIconName.Transporte
-        "leaf" -> BuddyIconName.Naturaleza
-        "calendar" -> BuddyIconName.Eventos
-        else -> null
-    }
-
     /** Ícono Material de respaldo cuando la categoría aún no tiene dibujo propio. */
     fun material(category: String): ImageVector = materialForKey(key(category))
 

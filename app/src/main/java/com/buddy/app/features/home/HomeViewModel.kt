@@ -64,8 +64,6 @@ class HomeViewModel @Inject constructor(
         val destinationName: String? = null,
         val communityContext: ApiPlaceContext? = null,
         val stories: List<ApiJourney> = emptyList(),
-        val isLoadingFeed: Boolean = true,
-        val feedFailed: Boolean = false,
         val needsLocationPermission: Boolean = false,
         // Espejo de liveJourneys / activeMatch (iOS): con trip vivo el composer
         // usa el destino del trip y el CTA cambia a "Sigue hablando con X".
@@ -133,13 +131,6 @@ class HomeViewModel @Inject constructor(
                 hasCurrentLocationContext -> HomeContext.CurrentLocation
                 liveJourneys.isNotEmpty() -> HomeContext.Trip(liveJourneys.first().id)
                 else -> null
-            }
-
-        /** El journey correspondiente al contexto efectivo, si es de tipo Trip. */
-        val effectiveTripJourney: ApiJourney?
-            get() {
-                val jid = (effectiveHomeContext as? HomeContext.Trip)?.journeyId ?: return null
-                return liveJourneys.firstOrNull { it.id == jid }
             }
     }
 
@@ -245,8 +236,6 @@ class HomeViewModel @Inject constructor(
         if (trackingJob?.isActive != true) Log.d(TAG, "📡 [gps] tracking ON")
         trackLocation()
     }
-
-    fun consumeLocationChangeMessage() = _state.update { it.copy(locationChangeMessage = null) }
 
     /**
      * Tiempo real del Home — espejo de travelerMatchSignature (iOS): el stream
@@ -515,20 +504,6 @@ class HomeViewModel @Inject constructor(
         } else {
             _state.update {
                 it.copy(isLoading = false, destinationId = null, destinationName = null, communityContext = ApiPlaceContext(0, 0, 0, "pioneer"))
-            }
-        }
-    }
-
-    fun loadFeed() {
-        _state.update { it.copy(isLoadingFeed = true, feedFailed = false) }
-        viewModelScope.launch {
-            try {
-                val loc = if (locationProvider.hasPermission()) locationProvider.currentLocation() else null
-                val page = api.feedStories(limit = 10, lat = loc?.lat, lng = loc?.lng)
-                _state.update { it.copy(stories = page.items, isLoadingFeed = false) }
-            } catch (e: Exception) {
-                Log.e(TAG, "feed failed", e)
-                _state.update { it.copy(isLoadingFeed = false, feedFailed = true) }
             }
         }
     }

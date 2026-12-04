@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,19 +33,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Place
 import com.buddy.app.features.home.data.ApiNearbySpot
 import com.buddy.app.features.home.data.ApiSpotCategoryRef
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.buddy.app.core.data.model.ApiPlaceResult
 import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyType
 import com.buddy.app.core.designsystem.Spacing
-import com.buddy.app.core.designsystem.components.BuddyCard
 import com.buddy.app.core.designsystem.components.BuddyGroupedRow
 import com.buddy.app.core.designsystem.components.BuddyTextField
 
@@ -57,27 +52,6 @@ import com.buddy.app.core.designsystem.components.BuddyTextField
 // normal. Espejo 1:1 de CompartirLugarView.swift. Deliberadamente discreta:
 // si el uso confirma la idea, se le da más protagonismo en una segunda versión.
 
-@Composable
-fun CompartirLugarCard(onTap: () -> Unit, modifier: Modifier = Modifier) {
-    BuddyCard(modifier = modifier, onClick = onTap) {
-        Text("¿ERES BUDDY?", style = BuddyType.Eyebrow, color = BuddyColor.InkMuted)
-        Spacer(Modifier.height(Spacing.sm))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("🌍", style = BuddyType.Headline) // 🌍
-            Spacer(Modifier.width(Spacing.sm))
-            Text("Compartir un lugar", style = BuddyType.Headline, color = BuddyColor.Ink)
-        }
-        Spacer(Modifier.height(Spacing.sm))
-        Text(
-            "Ayuda a futuros viajeros compartiendo fotos de un lugar que conoces.",
-            style = BuddyType.Footnote,
-            color = BuddyColor.InkMuted,
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        Text("Compartir", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompartirLugarSheet(
@@ -87,7 +61,6 @@ fun CompartirLugarSheet(
      *  pantalla preguntando "¿en cuál estás?" repetiría lo que esa fila ya
      *  respondió. */
     nearbySpots: List<ApiNearbySpot>,
-    isPrefetchingNearby: Boolean,
     /** Dónde está el buddy: el mapa de "Buscar en el mapa" nace centrado ahí. */
     userLat: Double?,
     userLng: Double?,
@@ -175,7 +148,7 @@ fun CompartirLugarSheet(
                                             distanceMeters = spot.distanceMeters,
                                             coverUrl = spot.coverUrl, status = spot.status,
                                         ),
-                                        large = false, tall = true, showsDistance = true,
+                                        large = false, showsDistance = true,
                                     )
                                 }
                             }

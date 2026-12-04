@@ -43,13 +43,6 @@ class CategoryIconsTest {
         assertEquals("more", CategoryIcons.key("Otro"))
     }
 
-    @Test fun keysOfPinsMapToBuddyIcons() {
-        assertEquals(BuddyIconName.Fincas, CategoryIcons.buddyIconForKey("tree"))
-        assertEquals(BuddyIconName.Cafeterias, CategoryIcons.buddyIconForKey("cup"))
-        assertEquals(BuddyIconName.Naturaleza, CategoryIcons.buddyIconForKey("leaf"))
-        assertNull(CategoryIcons.buddyIconForKey("museum"))
-    }
-
     @Test fun categoryIconsHaveFillAndSeed_interfaceIconsOnlyLine() {
         BuddyIconName.entries.filter { it.isCategory }.forEach {
             assertNotNull("$it fill", it.fill); assertNotNull("$it seed", it.seed)

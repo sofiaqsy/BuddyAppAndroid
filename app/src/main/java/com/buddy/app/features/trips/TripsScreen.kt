@@ -1,6 +1,5 @@
 package com.buddy.app.features.trips
 
-import android.Manifest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -46,12 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.buddy.app.core.data.model.ApiJourney
@@ -111,11 +106,6 @@ fun TripsScreen(
 
     // ── Fase 2 "Buddy Community Places": Compartir un lugar ────────────────
     var shareLugarStep by remember { mutableStateOf(ShareLugarStep.Choose) }
-    val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        if (grants.values.any { it }) viewModel.shareCurrentLocation()
-    }
     // Elegir un lugar lleva a su FICHA (el mapa), donde vive "Añadir foto".
     // No se creó nada todavía: publicar esa foto es lo que crea la
     // recomendación.
@@ -312,7 +302,6 @@ fun TripsScreen(
         CompartirLugarSheet(
             step = shareLugarStep,
             nearbySpots = state.nearbySpots,
-            isPrefetchingNearby = state.isPrefetchingNearby,
             userLat = state.shareLugarLat,
             userLng = state.shareLugarLng,
             categories = state.spotCategories,

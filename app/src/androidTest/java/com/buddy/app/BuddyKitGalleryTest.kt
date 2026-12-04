@@ -32,7 +32,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.BuddyIconName
-import com.buddy.app.core.designsystem.components.BuddyDropPin
 import com.buddy.app.core.designsystem.components.BuddyFilterChip
 import com.buddy.app.core.designsystem.components.BuddyIcon
 import com.buddy.app.core.designsystem.components.CategoryTag
@@ -93,8 +92,6 @@ class BuddyKitGalleryTest {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
                     CategoryTag("Tostadurías")
                     CategoryTag("Plaza y centro")
-                    BuddyDropPin("Fincas")
-                    BuddyDropPin("Cafeterías", selected = true, label = "Moali")
                     Box(Modifier.size(1.dp))
                 }
             }

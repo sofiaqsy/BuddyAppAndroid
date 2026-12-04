@@ -344,8 +344,6 @@ object PlaceNav {
         /** El mapa con UN lugar ya elegido (iOS PlaceFocusMapScreen): lo abre el mapa pequeño de
          *  «Cómo llegar»; volver o su tarjeta regresan a la ficha. */
         data class FocusMap(val card: ApiPlaceCard) : Screen
-        /** Una lista de lugares encima de la ficha (iOS ListadoView). */
-        data class Listado(val route: com.buddy.app.features.home.inicio.InicioNav.ListadoRoute) : Screen
         /** «¿Necesitas transporte?»: los servicios de transporte con «Pedir reserva» (iOS 041729a). */
         data class Transport(val route: TransportRoute) : Screen
         /** Mi negocio → Entrada / Lugar turístico: a pantalla completa, sin la barra de pestañas. */

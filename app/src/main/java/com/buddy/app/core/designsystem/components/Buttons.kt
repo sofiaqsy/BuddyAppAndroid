@@ -1,17 +1,14 @@
 package com.buddy.app.core.designsystem.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,27 +65,6 @@ fun BuddyPrimaryButton(
                 Text(text, style = BuddyType.FootnoteBold)
             }
         }
-    }
-}
-
-/** Botón secundario — borde brand, fondo transparente. */
-@Composable
-fun BuddySecondaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        shape = RoundedCornerShape(Radius.md),
-        border = BorderStroke(1.dp, BuddyColor.Brand),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = BuddyColor.Brand),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
-    ) {
-        Text(text, style = BuddyType.FootnoteBold)
     }
 }
 

@@ -1,63 +1,37 @@
 package com.buddy.app.features.profile
 
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
-import androidx.compose.material.icons.outlined.WorkOutline
-import androidx.compose.ui.draw.shadow
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.HowToReg
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,12 +42,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -91,7 +61,6 @@ import com.buddy.app.core.designsystem.Radius
 import com.buddy.app.core.designsystem.Spacing
 import com.buddy.app.core.designsystem.components.BuddyTextField
 import com.buddy.app.features.authentication.SessionViewModel
-import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -109,11 +78,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 @Composable
 fun YoScreen(
     modifier: Modifier = Modifier,
-    onOpenTrips: () -> Unit = {},
-    /** Abre la ficha de un lugar que recomiendo, en el mapa de su destino. */
-    onOpenPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = {},
     /** Lugar elegido para recomendar: su ficha abre en Fotos con "Añadir foto". */
-    onRecommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = onOpenPlace,
+    onRecommendPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = {},
     /** El editor de fotos del lugar recién elegido — el mismo del tab Tu trip. */
     onOpenBook: (ApiJourney, Int, Boolean) -> Unit = { _, _, _ -> },
     /** "Editar trip": abre el editor del trip en curso (Agregar · Guardar · Publicar). */
@@ -127,9 +93,6 @@ fun YoScreen(
 ) {
     val tripsState by tripsViewModel.state.collectAsState()
     var shareLugarStep by remember { mutableStateOf(com.buddy.app.features.trips.ShareLugarStep.Choose) }
-    val locationPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants -> if (grants.values.any { it }) tripsViewModel.shareCurrentLocation() }
     // Elegir un lugar lleva a su FICHA (el mapa), donde vive "Añadir foto".
     // No se creó nada todavía: publicar esa foto es lo que crea la
     // recomendación.
@@ -198,7 +161,6 @@ fun YoScreen(
         com.buddy.app.features.trips.CompartirLugarSheet(
             step = shareLugarStep,
             nearbySpots = tripsState.nearbySpots,
-            isPrefetchingNearby = tripsState.isPrefetchingNearby,
             userLat = tripsState.shareLugarLat,
             userLng = tripsState.shareLugarLng,
             categories = tripsState.spotCategories,
@@ -524,273 +486,9 @@ private fun ConfirmDialog(title: String, message: String, confirmLabel: String, 
     )
 }
 
-@Composable
-private fun AccountMenu(onLogout: () -> Unit, onDelete: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(Icons.Filled.MoreHoriz, contentDescription = "Opciones de cuenta", tint = BuddyColor.InkMuted)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            // Negocios vinculados en este teléfono (Android fase 2, 24 Nov 2026).
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            val bizs by com.buddy.app.features.business.BusinessStore.businesses.collectAsState()
-            bizs.filter { it.farmId != null }.forEach { b ->
-                DropdownMenuItem(
-                    text = { Text("Cambiar a ${b.name}", style = BuddyType.Body, color = BuddyColor.Ink) },
-                    leadingIcon = { Icon(Icons.Outlined.Storefront, null, tint = BuddyColor.Ink) },
-                    onClick = { expanded = false; com.buddy.app.features.business.BusinessStore.activate(ctx, b.farmId) },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Cerrar sesión", style = BuddyType.Body, color = BuddyColor.Ink) },
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = BuddyColor.Ink) },
-                onClick = { expanded = false; onLogout() },
-            )
-            DropdownMenuItem(
-                text = { Text("Eliminar mi cuenta", style = BuddyType.Body, color = BuddyColor.ErrorRed) },
-                leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = BuddyColor.ErrorRed) },
-                onClick = { expanded = false; onDelete() },
-            )
-        }
-    }
-}
-
-// ── Profile header — avatar 88 + identidad ─────────────────────────────────
-@Composable
-private fun ProfileHeader(
-    state: YoViewModel.State,
-    modifier: Modifier = Modifier,
-    onPickAvatar: () -> Unit = {},
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-        // Avatar tapeable para cambiar la foto — espejo del PhotosPicker (iOS)
-        Box(Modifier.clickable(enabled = !state.isUploadingAvatar, onClick = onPickAvatar)) {
-            Box(
-                Modifier.size(88.dp).clip(CircleShape).background(BuddyColor.PaleSage),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.user?.avatarUrl != null) {
-                    AsyncImage(
-                        model = state.user.avatarUrl, contentDescription = "Foto de perfil",
-                        contentScale = ContentScale.Crop, modifier = Modifier.size(88.dp),
-                    )
-                } else {
-                    Icon(Icons.Filled.Person, contentDescription = null, Modifier.size(36.dp), tint = BuddyColor.Brand)
-                }
-                if (state.isUploadingAvatar) {
-                    Box(
-                        Modifier.size(88.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(24.dp), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 2.dp)
-                    }
-                }
-            }
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(28.dp)
-                    .background(BuddyColor.Brand, CircleShape)
-                    .border(2.dp, BuddyColor.Canvas, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.CameraAlt, contentDescription = "Cambiar foto", Modifier.size(11.dp), tint = BuddyColor.InkInverse)
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            // Sin contadores (iOS, Keyla 20 Nov 2026: "unnecessary").
-            Text(state.user?.fullName ?: "Tú", style = BuddyType.Title3.copy(fontSize = 22.sp), color = BuddyColor.Ink, maxLines = 1)
-            memberSinceLabel(state.user?.memberSince)?.let {
-                Text("Viajando desde $it", style = BuddyType.Caption1, color = BuddyColor.InkMuted)
-            }
-        }
-    }
-}
-
 private fun memberSinceLabel(iso: String?): String? = iso?.let {
     runCatching { OffsetDateTime.parse(it).toLocalDate() }.getOrNull()
         ?.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("es", "PE")))
-}
-
-// ── Bio — vista/edición inline ─────────────────────────────────────────────
-@Composable
-private fun BioSection(state: YoViewModel.State, viewModel: YoViewModel, modifier: Modifier = Modifier) {
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
-
-    Column(modifier) {
-        if (editing) {
-            BuddyTextField(
-                value = draft, onValueChange = { draft = it },
-                placeholder = "Cuéntanos algo sobre ti…",
-                singleLine = false,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(Spacing.sm))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Cancelar", style = BuddyType.Footnote, color = BuddyColor.InkMuted,
-                    modifier = Modifier.clickable { editing = false },
-                )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(BuddyColor.Ink)
-                        .clickable(enabled = !state.isSavingBio) {
-                            viewModel.saveBio(draft) { editing = false }
-                        }
-                        .padding(horizontal = Spacing.md, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (state.isSavingBio) {
-                        CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
-                    } else {
-                        Text("Guardar", style = BuddyType.FootnoteBold, color = BuddyColor.InkInverse)
-                    }
-                }
-            }
-        } else {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { draft = state.user?.bio.orEmpty(); editing = true }
-                    .padding(vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                Text(
-                    state.user?.bio?.takeIf { it.isNotEmpty() } ?: "Cuéntale al mundo quién eres…",
-                    style = BuddyType.Callout,
-                    color = if (state.user?.bio.isNullOrEmpty()) BuddyColor.InkMuted.copy(alpha = 0.7f) else BuddyColor.Ink,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(Icons.Filled.Edit, contentDescription = "Editar bio", Modifier.size(13.dp), tint = BuddyColor.InkMuted)
-            }
-        }
-    }
-}
-
-// ── Buddy row / CTA ─────────────────────────────────────────────────────────
-@Composable
-private fun BuddyNavRow(state: YoViewModel.State, modifier: Modifier = Modifier) {
-    val p = state.buddyMe?.profile
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md))
-            .background(BuddyColor.Surface)
-            .border(1.dp, BuddyColor.Border, RoundedCornerShape(Radius.md))
-            .padding(Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Icon(Icons.Filled.HowToReg, contentDescription = null, Modifier.size(18.dp), tint = BuddyColor.Accent)
-        Column(Modifier.weight(1f)) {
-            Text("Perfil de Buddy", style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
-            Text(
-                if (p?.isAvailable == true) "Disponible para ayudar" else "No disponible ahora",
-                style = BuddyType.Caption1, color = BuddyColor.InkMuted,
-            )
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = BuddyColor.InkMuted.copy(alpha = 0.5f))
-    }
-}
-
-@Composable
-private fun BecomeBuddyCTA(isLoading: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        HorizontalDivider(color = BuddyColor.Hairline)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !isLoading, onClick = onTap)
-                .padding(vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Ser Buddy en mi ciudad", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
-            Spacer(Modifier.weight(1f))
-            if (isLoading) {
-                CircularProgressIndicator(Modifier.size(12.dp), color = BuddyColor.InkMuted, strokeWidth = 2.dp)
-            } else {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                    Modifier.size(11.dp), tint = BuddyColor.InkMuted.copy(alpha = 0.5f),
-                )
-            }
-        }
-    }
-}
-
-// ── Stickers — colección con slots de progresión ───────────────────────────
-@Composable
-private fun StickerSection(state: YoViewModel.State) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        SectionHeader("STICKERS", state.stickers.size)
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.edge),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-        ) {
-            state.stickers.forEach { s ->
-                Column(
-                    Modifier.width(72.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier.size(64.dp).clip(CircleShape).background(BuddyColor.GroupedBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (s.stickerCatalog?.imageUrl != null) {
-                            AsyncImage(
-                                model = s.stickerCatalog.imageUrl, contentDescription = s.stickerCatalog.name,
-                                contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp),
-                            )
-                        } else {
-                            Icon(Icons.Filled.Star, contentDescription = null, Modifier.size(24.dp), tint = BuddyColor.Brand)
-                        }
-                    }
-                    Text(s.stickerCatalog?.name ?: "Sticker", style = BuddyType.Caption1, color = BuddyColor.Ink, maxLines = 1)
-                    stickerDate(s.unlockedAt)?.let {
-                        Text(it, style = BuddyType.Caption2, color = BuddyColor.InkMuted)
-                    }
-                }
-            }
-            // Slots vacíos punteados — hay más por coleccionar
-            repeat(maxOf(0, 3 - state.stickers.size)) {
-                Box(
-                    Modifier
-                        .width(72.dp)
-                        .size(64.dp)
-                        .drawBehind {
-                            drawCircle(
-                                color = BuddyColor.InkMuted.copy(alpha = 0.25f),
-                                radius = size.minDimension / 2,
-                                style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))),
-                            )
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.QuestionMark, contentDescription = null,
-                        Modifier.size(18.dp), tint = BuddyColor.InkMuted.copy(alpha = 0.3f),
-                    )
-                }
-            }
-        }
-        Text(
-            "Cada sticker guarda un lugar que te recibió.",
-            style = BuddyType.Caption1, color = BuddyColor.InkMuted,
-            modifier = Modifier.padding(horizontal = Spacing.edge),
-        )
-    }
-}
-
-private fun stickerDate(iso: String?): String? = iso?.let {
-    runCatching { OffsetDateTime.parse(it).toLocalDate() }.getOrNull()
-        ?.format(DateTimeFormatter.ofPattern("d MMM", Locale("es", "PE")))
 }
 
 @Composable
@@ -804,184 +502,7 @@ internal fun SectionHeader(title: String, count: Int) {
     }
 }
 
-/**
- * Los lugares que recomiendo — espejo de sharesSection (iOS).
- *
- * Sección aparte de TRIPS a propósito: un viaje es una narración mía y un lugar
- * recomendado es un aporte al catálogo de la comunidad.
- */
-@Composable
-private fun LugaresQueRecomiendasSection(
-    shares: List<com.buddy.app.core.data.model.ApiPlaceCard>,
-    puedeRecomendar: Boolean,
-    onAdd: () -> Unit,
-    onOpenPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        SectionHeader("LUGARES QUE RECOMIENDAS", shares.size)
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.edge)
-                .height(androidx.compose.foundation.layout.IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Siempre primero: es la ACCIÓN, no un elemento más de la colección.
-            // Al final habría que arrastrar toda la lista para encontrarla, y el
-            // recorrido crece con cada lugar que se suma.
-            if (puedeRecomendar) {
-                Column(
-                    Modifier
-                        .width(120.dp).heightIn(min = 200.dp).fillMaxHeight()
-                        .clip(RoundedCornerShape(Radius.md))
-                        .background(BuddyColor.Surface)
-                        // Punteado: se lee como un hueco por llenar y no como un
-                        // lugar más ya aportado.
-                        .drawBehind {
-                            drawRoundRect(
-                                color = BuddyColor.Sage,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                    width = 1.5.dp.toPx(),
-                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                        floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f,
-                                    ),
-                                ),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(Radius.md.toPx()),
-                            )
-                        }
-                        .clickable(onClick = onAdd),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(44.dp).background(BuddyColor.SageTint, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = BuddyColor.Brand)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Recomendar", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
-                }
-            }
-
-            // La misma tarjeta de "Cerca de ti" en Inicio (iOS, 25 Nov 2026).
-            shares.forEach { lugar ->
-                Box(Modifier.clickable { onOpenPlace(lugar) }) {
-                    com.buddy.app.features.home.inicio.PlaceCard(card = lugar, large = false, tall = true, showsDistance = true, widthOverride = 120.dp)
-                }
-            }
-        }
-    }
-}
-
-// ── Trips — grid 3 columnas con celdas fantasma ────────────────────────────
-@Composable
-private fun TripsSection(
-    state: YoViewModel.State,
-    currentTrip: ApiJourney?,
-    onAddTrip: () -> Unit,
-    onCancelTrip: (ApiJourney) -> Unit = {},
-    onDeleteRequest: (ApiJourney) -> Unit = {},
-    onOpenStory: (ApiJourney) -> Unit = {},
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        SectionHeader("TRIPS PUBLICADOS", state.journeys.size)
-        // Primera celda: "Nuevo trip" (punteada) o "Editar trip" con la vista
-        // previa del trip en curso, como "Añadir lugar" (iOS, Keyla 25 Nov 2026).
-        val cells = listOf<TripCell>(TripCell.Add) + state.journeys.map { TripCell.Journey(it) }
-        val remainder = cells.size % 3
-        val ghosts = if (remainder == 0) 0 else 3 - remainder
-        Column(Modifier.padding(horizontal = Spacing.edge), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            (cells + List(ghosts) { TripCell.Ghost })
-                .chunked(3)
-                .forEach { rowCells ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        rowCells.forEach { cell ->
-                            when (cell) {
-                                TripCell.Add -> AddTripCell(currentTrip, onAddTrip, Modifier.weight(1f), onLongPress = { currentTrip?.let(onCancelTrip) })
-                                is TripCell.Journey -> OwnedTripCell(
-                                    journey = cell.journey,
-                                    onTap = { onOpenStory(cell.journey) },
-                                    onDeleteRequest = { onDeleteRequest(cell.journey) },
-                                    modifier = Modifier.weight(1f)
-                                        .then(com.buddy.app.core.designsystem.components.photoSourceModifier(cell.journey.id)),
-                                )
-                                TripCell.Ghost -> Spacer(Modifier.weight(1f).aspectRatio(4f / 5f))
-                            }
-                        }
-                    }
-                }
-        }
-    }
-}
-
-@Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun AddTripCell(currentTrip: ApiJourney?, onTap: () -> Unit, modifier: Modifier = Modifier, onLongPress: () -> Unit = {}) {
-    if (currentTrip != null) {
-        // Vista previa del trip en curso como iOS (Keyla, 26 Nov 2026): la primera
-        // página guardada en el teléfono (el trip aún no está publicado), si no la
-        // portada; "Privado" con candado arriba y "Editar trip" abajo.
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        var localThumb by remember(currentTrip.id) { mutableStateOf<java.io.File?>(null) }
-        androidx.compose.runtime.LaunchedEffect(currentTrip.id, com.buddy.app.features.trips.memoir.MemoirEvents.saveTick) {
-            localThumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val per = com.buddy.app.features.trips.memoir.MemoirPersistence(ctx.applicationContext)
-                per.load(currentTrip.id).firstNotNullOfOrNull { pg ->
-                    pg.thumbnailFileName?.let { per.thumbnailFile(it, currentTrip.id) }?.takeIf { it.exists() }
-                }
-            }
-        }
-        val model: Any? = localThumb ?: currentTrip.pageThumbs?.firstOrNull() ?: currentTrip.coverUrl ?: currentTrip.destination?.coverUrl
-        Box(modifier.aspectRatio(4f / 5f).clip(RoundedCornerShape(Radius.sm)).background(BuddyColor.GroupedBg)
-            // Mantener presionado → "Cancelar trip" (Keyla, 28 Nov 2026, como iOS).
-            .combinedClickable(onClick = onTap, onLongClick = onLongPress)) {
-            if (model != null) AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            if (currentTrip.isPublic == false) Row(
-                Modifier.align(Alignment.TopStart).padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Icon(Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.size(11.dp))
-                Text("Privado", style = BuddyType.Caption2.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-            }
-            Text(
-                "Editar publicación",
-                style = BuddyType.FootnoteBold, color = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-                    .clip(RoundedCornerShape(50)).background(BuddyColor.Brand)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        }
-    } else {
-        Column(
-            modifier
-                .aspectRatio(4f / 5f)
-                .drawBehind {
-                    drawRoundRect(
-                        color = BuddyColor.Sage,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f,
-                            ),
-                        ),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(Radius.sm.toPx()),
-                    )
-                }
-                .clip(RoundedCornerShape(Radius.sm))
-                .clickable(onClick = onTap),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(Modifier.size(44.dp).background(BuddyColor.SageTint, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = BuddyColor.Brand)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Nueva publicación", style = BuddyType.FootnoteBold, color = BuddyColor.Brand)
-        }
-    }
-}
-
 private sealed interface TripCell {
-    data class Journey(val journey: ApiJourney) : TripCell
-    data object Ghost : TripCell
     data object Add : TripCell
 }
 
@@ -1039,61 +560,6 @@ internal fun StoryViewerDialog(
             )
         },
     )
-}
-
-/**
- * Celda del grid del DUEÑO del perfil: long-press → "Eliminar publicación"
- * (espejo del .contextMenu de iOS en tripsSection).
- */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun OwnedTripCell(
-    journey: ApiJourney,
-    onTap: () -> Unit,
-    onDeleteRequest: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TripGridCell(
-            journey,
-            Modifier.combinedClickable(
-                onClick = onTap,
-                onLongClick = { showMenu = true },
-            ),
-        )
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-            DropdownMenuItem(
-                text = { Text("Eliminar", color = BuddyColor.ErrorRed, style = BuddyType.Body) },
-                onClick = { showMenu = false; onDeleteRequest() },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TripGridCell(journey: ApiJourney, modifier: Modifier = Modifier) {
-    val thumb = journey.pageThumbs?.firstOrNull() ?: journey.coverUrl ?: journey.destination?.coverUrl
-    Box(modifier.aspectRatio(4f / 5f).clip(RoundedCornerShape(Radius.sm)).background(BuddyColor.GroupedBg)) {
-        if (thumb != null) {
-            AsyncImage(
-                model = thumb, contentDescription = journey.title,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (journey.isPublic == false) {
-            Text(
-                "Privado",
-                style = BuddyType.Caption2.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(4.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            )
-        }
-    }
 }
 
 // ── Vista anónima — "Tu historia viaja contigo" ────────────────────────────
@@ -1185,31 +651,6 @@ private fun AnonymousBenefit(icon: androidx.compose.ui.graphics.vector.ImageVect
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = BuddyType.FootnoteBold, color = BuddyColor.Ink)
             Text(subtitle, style = BuddyType.Caption1, color = BuddyColor.InkMuted)
-        }
-    }
-}
-
-
-/** Entrada a "Mis trips" en Yo: misma tarjeta que iOS MyTripsEntryCard. */
-@Composable
-private fun MyTripsEntryCard(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Row(
-        modifier.fillMaxWidth()
-            .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.05f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.05f))
-            .clip(RoundedCornerShape(16.dp)).background(BuddyColor.Surface)
-            .clickable(onClick = onOpen).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(44.dp).background(BuddyColor.PaleSage, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.material.icons.Icons.Outlined.WorkOutline, null, tint = BuddyColor.Brand, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Mis publicaciones", style = BuddyType.Headline.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = BuddyColor.Brand)
-            Text("Registra tu próxima publicación y sigue la que está en curso", style = BuddyType.Footnote, color = BuddyColor.InkMuted)
-        }
-        Box(Modifier.size(32.dp).background(BuddyColor.SageTint, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = BuddyColor.Brand, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -1362,7 +803,6 @@ fun YoOverlays(
             com.buddy.app.features.trips.CompartirLugarSheet(
                 step = shareLugarStep,
                 nearbySpots = tripsState.nearbySpots,
-                isPrefetchingNearby = tripsState.isPrefetchingNearby,
                 userLat = tripsState.shareLugarLat,
                 userLng = tripsState.shareLugarLng,
                 categories = tripsState.spotCategories,

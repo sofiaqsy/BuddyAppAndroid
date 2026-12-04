@@ -131,10 +131,6 @@ private const val BLANCO = 0xFFFFFFFF.toInt()
 private const val TERRACOTA = 0xFFC4683F.toInt()      // BuddyColor.Terracotta
 private const val TERRACOTA_CLARO = 0xFFE08A62.toInt() // BuddyColor.Terracota300
 private const val BOSQUE = 0xFF1F3A2E.toInt()          // BuddyColor.Verde900
-private const val BORDE_TENUE = 0x22000000
-private const val TINTA = 0xFF2B1C18.toInt()
-private const val ACENTO = 0xFF6F9885.toInt()
-private const val ACENTO_TENUE = 0x4D6F9885
 
 /** Pinta un icono de Material (ImageVector) en un Canvas de Android. */
 private fun dibujarIcono(canvas: Canvas, icono: androidx.compose.ui.graphics.vector.ImageVector,
