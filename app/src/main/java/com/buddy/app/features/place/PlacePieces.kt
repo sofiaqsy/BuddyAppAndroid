@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import com.buddy.app.core.data.model.ApiPlaceCard
 import com.buddy.app.core.designsystem.BuddyColor
 import com.buddy.app.core.designsystem.components.PhotoViewerDialog
+import com.buddy.app.core.designsystem.components.photoSource
 import com.buddy.app.core.designsystem.components.ViewerHeader
 import com.buddy.app.core.designsystem.components.ViewerPages
 import com.buddy.app.core.designsystem.components.rememberPhotoCapture
@@ -292,6 +293,7 @@ internal fun CommunityPhotoRow(
                         val more = if (i == 2 && withPhoto.size > 3) withPhoto.size - 2 else 0
                         Box(
                             Modifier.weight(1f).aspectRatio(3f / 4f).clip(RoundedCornerShape(14.dp)).background(BuddyColor.PaleSage)
+                                .photoSource("community|${v.journeyId}")
                                 .pressable { if (more > 0) onOpenAll() else openPost(v) }
                                 .semantics { contentDescription = if (more > 0) "Ver ${withPhoto.size} fotos" else "Foto de ${v.traveler?.fullName ?: "un viajero"}" }
                                 .testTag("communityTile"),
@@ -328,6 +330,7 @@ internal fun CommunityPhotoRow(
             val name = v.traveler?.fullName ?: "un viajero"
             Box(
                 Modifier.size(side).clip(RoundedCornerShape(14.dp)).background(BuddyColor.PaleSage)
+                    .photoSource("community|${v.journeyId}")
                     .pressable { openPost(v) }
                     .semantics { contentDescription = "Foto de $name" }
                     .testTag("communityTile"),
@@ -362,7 +365,9 @@ internal fun CommunityPhotoRow(
     fallback?.let { v ->
         val pages = remember(v.journeyId) { ViewerPages.make(listOf(v.photos)) }
         PhotoViewerDialog(pages = pages, startPage = 0, onDismiss = { fallback = null },
-                          headerFor = { ViewerHeader(title = v.traveler?.fullName ?: "Viajero", avatarUrl = v.traveler?.avatarUrl) })
+                          headerFor = { ViewerHeader(title = v.traveler?.fullName ?: "Viajero", avatarUrl = v.traveler?.avatarUrl) },
+                          // Crece desde la foto tocada y vuelve a ella (iOS PhotoFrames, 3 Dic 2026).
+                          sourceKey = { "community|${v.journeyId}" })
     }
 }
 

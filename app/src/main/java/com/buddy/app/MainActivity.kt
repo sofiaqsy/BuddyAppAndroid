@@ -127,7 +127,8 @@ class MainActivity : ComponentActivity() {
             PendingTabNavigation.request(AppTab.Conexiones)
             return
         }
-        val type = intent?.getStringExtra("notif_type")
+        // En primer plano lo pone el servicio ("notif_type"); en segundo plano llega tal cual ("type").
+        val type = intent?.getStringExtra("notif_type") ?: intent?.getStringExtra("type")
         Log.d(TAG, "handleNotificationIntent: notif_type=$type")
         when (type) {
             "buddy_approved" -> {
@@ -136,6 +137,12 @@ class MainActivity : ComponentActivity() {
             }
             // Me gusta en tu trip (Keyla, 29 Nov 2026): tus trips están en Yo.
             "trip_liked" -> PendingTabNavigation.request(AppTab.Yo)
+            // Alguien empezó a seguirte (iOS newFollower, Keyla 3 Dic 2026): su perfil, en Comunidad.
+            "new_follower" -> {
+                PendingTabNavigation.request(AppTab.Trips)
+                intent?.getStringExtra("follower_id")?.takeIf { it.isNotBlank() }
+                    ?.let { com.buddy.app.features.place.PlaceNav.openTraveler(it) }
+            }
         }
     }
 

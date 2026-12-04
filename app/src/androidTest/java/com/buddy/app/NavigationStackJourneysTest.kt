@@ -68,10 +68,11 @@ class NavigationStackJourneysTest {
         val (travelerId, post) = found!!
         rule.runOnUiThread { PlaceNav.openTraveler(travelerId) }
         waitFor("travelerProfile")
-        rule.waitUntil(15_000) { rule.onAllNodes(hasText("Publicaciones", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        // «Fotos»: la misma grilla que Yo (iOS, 3 Dic 2026; antes «Publicaciones»).
+        val title = hasText("Fotos") and hasAnyAncestor(hasTestTag("travelerProfile"))
+        rule.waitUntil(15_000) { rule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodesWithTag("travelerProfile").onFirst().performTouchInput { swipeUp() }
         rule.waitForIdle()
-        val title = hasText("Publicaciones", substring = true) and hasAnyAncestor(hasTestTag("travelerProfile"))
         val before = rule.onAllNodes(title).onFirst().fetchSemanticsNode().boundsInRoot.top
 
         rule.runOnUiThread { CommunityNav.openPost(post) }

@@ -105,19 +105,17 @@ object ConexionesLogic {
     fun rowSubtitle(c: BizConversation): String =
         listOfNotNull(c.category, c.about?.let { "Sobre: $it" }).joinToString(" · ")
 
+    /** Solo Todas y Sin leer, también como viajero (iOS, Keyla 3 Dic 2026: se quitaron Negocios y Servicios). */
+    @Suppress("UNUSED_PARAMETER")
     fun filterOptions(asBusiness: Boolean): List<Pair<String, String>> =
-        if (asBusiness) listOf("todas" to "Todas", "sinleer" to "Sin leer")
-        else listOf("todas" to "Todas", "sinleer" to "Sin leer", "negocios" to "Negocios", "servicios" to "Servicios")
+        listOf("todas" to "Todas", "sinleer" to "Sin leer")
 
     /** Filtro y búsqueda (sin tildes, todas las palabras), como iOS. */
     fun filtered(items: List<BizConversation>, filter: String, query: String, asBusiness: Boolean): List<BizConversation> {
         val q = fold(query).trim()
         return items.filter { c ->
-            val service = InicioRowsLogic.isServiceCategory(c.category)
             val keep = when (filter) {
                 "sinleer" -> unreadCount(c, asBusiness) > 0
-                "negocios" -> !service
-                "servicios" -> service
                 else -> true
             }
             if (!keep) return@filter false

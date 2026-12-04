@@ -85,7 +85,7 @@ private val CardShape = RoundedCornerShape(16.dp)
 /**
  * Pestaña Comunidad, espejo de CommunityView + StoriesRowsView (iOS, rediseño del
  * 1 Dic 2026): «COMPARTE Y DESCUBRE · Comunidad» con buscar y «+», chips (Todo,
- * destinos, Personas que sigo), «LO ÚLTIMO · Recientes» y una fila «FOTOS DE» por
+ * Personas que sigo, destinos), «LO ÚLTIMO · Recientes» y una fila «FOTOS DE» por
  * destino. Con búsqueda o filtro, una cuadrícula. Tocar una foto abre la
  * Publicación (estándar de publicaciones, Keyla 1 Dic 2026).
  */
@@ -176,11 +176,12 @@ fun CommunityScreen(
                         LazyRow(contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(top = 18.dp)) {
                             item { CommunityChip("Todo", filter == CommunityFilter.All) { pick(CommunityFilter.All) } }
-                            items(CommunityLogic.destinationNames(stories)) { d ->
-                                CommunityChip(d, filter == CommunityFilter.Destination(d)) { pick(CommunityFilter.Destination(d)) }
-                            }
+                            // Segundo lugar (iOS, Keyla 3 Dic 2026): visible sin desplazar los destinos.
                             if (verified) item {
                                 CommunityChip("Personas que sigo", filter == CommunityFilter.Following) { pick(CommunityFilter.Following) }
+                            }
+                            items(CommunityLogic.destinationNames(stories)) { d ->
+                                CommunityChip(d, filter == CommunityFilter.Destination(d)) { pick(CommunityFilter.Destination(d)) }
                             }
                         }
                     }

@@ -1,5 +1,7 @@
 package com.buddy.app
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -96,5 +98,38 @@ class InicioJourneysTest {
         }
         assertTrue("Inicio muestra fincas", rule.onAllNodesWithText("fincas", substring = true).fetchSemanticsNodes()
             .none { n -> n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.any { "fincas" in it.text } })
+    }
+
+    /** El aviso de Conexiones («Para empezar una conversación…») abre Inicio en Negocios, con
+     *  su título arriba (iOS openInicioNegocios, 3 Dic 2026). Solo lectura. */
+    @Test fun conexionesTip_opensInicioAtNegocios() {
+        waitFor("inicioSearch")
+        rule.waitUntil(25_000) { rule.onAllNodes(hasText("Negocios") and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("inicioList")))
+            .fetchSemanticsNodes().isNotEmpty() }
+        val tab = hasText("Conexiones") and androidx.compose.ui.test.hasClickAction()
+        rule.onAllNodes(tab).onFirst().performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { com.buddy.app.features.home.inicio.InicioNav.openNegocios() }
+        val title = hasText("Negocios") and androidx.compose.ui.test.hasAnyAncestor(hasTestTag("inicioList"))
+        val density = rule.activity.resources.displayMetrics.density
+        // Llega arriba, bajo la hora (antes del aviso estaba más abajo, tras los lugares turísticos).
+        runCatching {
+            rule.waitUntil(10_000) {
+                val n = rule.onAllNodes(title).fetchSemanticsNodes().firstOrNull()
+                n != null && n.positionInRoot.y / density in 0f..140f
+            }
+        }.onFailure {
+            val n = rule.onAllNodes(title).fetchSemanticsNodes().firstOrNull()
+            android.util.Log.e("NEGOCIOS", "y=${n?.positionInRoot?.y?.div(density)} pending=${com.buddy.app.features.home.inicio.InicioNav.pendingNegocios}")
+            val img = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            java.io.File(rule.activity.getExternalFilesDir(null), "inicio-negocios-fail.png").outputStream()
+                .use { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            throw it
+        }
+        rule.waitForIdle()
+        val image = rule.onNodeWithTag("inicioList").captureToImage().asAndroidBitmap()
+        java.io.File(rule.activity.getExternalFilesDir(null), "inicio-negocios.png").outputStream()
+            .use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(!com.buddy.app.features.home.inicio.InicioNav.pendingNegocios)
     }
 }

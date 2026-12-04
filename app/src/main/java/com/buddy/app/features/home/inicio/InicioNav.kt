@@ -59,6 +59,17 @@ object InicioNav {
 
     fun closeListado() { listado = null }
 
+    /** Inicio desplazado a Negocios (aviso de Conexiones, iOS openInicioNegocios, 3 Dic 2026).
+     *  Lo consume InicioRows cuando se ve. */
+    var pendingNegocios by mutableStateOf(false)
+
+    /** Cierra lo que esté abierto encima de Inicio, cambia a Inicio y baja a Negocios. */
+    fun openNegocios() {
+        buscar = null; listado = null
+        pendingNegocios = true
+        com.buddy.app.navigation.PendingTabNavigation.request(com.buddy.app.navigation.AppTab.Inicio)
+    }
+
     /** La lupa del Listado: cierra el listado y abre Buscar con lo último que cargó Inicio. */
     fun searchFromListado() { listado = null; lastBuscar?.let { buscar = it } }
 }

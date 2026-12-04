@@ -97,11 +97,10 @@ class ConexionesLogicTest {
             conv("c", unread = 0, name = "Tienda Mashin", msg = "Gracias", about = "Café en grano"),
         )
         assertEquals(listOf("a"), L.filtered(items, "sinleer", "", false).map { it.id })
-        assertEquals(listOf("a", "c"), L.filtered(items, "negocios", "", false).map { it.id })
-        assertEquals(listOf("b"), L.filtered(items, "servicios", "", false).map { it.id })
         assertEquals(listOf("b"), L.filtered(items, "todas", "orquideas", false).map { it.id })   // sin tildes
         assertEquals(listOf("c"), L.filtered(items, "todas", "cafe grano", false).map { it.id })   // todas las palabras
-        assertEquals(4, L.filterOptions(false).size)
+        // Solo Todas y Sin leer, como viajero y como negocio (iOS, 3 Dic 2026).
+        assertEquals(listOf("todas", "sinleer"), L.filterOptions(false).map { it.first })
         assertEquals(listOf("todas", "sinleer"), L.filterOptions(true).map { it.first })
     }
 

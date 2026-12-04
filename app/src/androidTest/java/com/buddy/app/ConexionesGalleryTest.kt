@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -86,9 +87,18 @@ class ConexionesGalleryTest {
 
         compose.onNodeWithText("Sin leer").performClick()
         assertEquals(1, compose.onAllNodesWithTag("conversationRow").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Servicios").performClick()
-        compose.onNodeWithText("Hospedaje Las Orquídeas").assertExists()
+        // Solo «Todas» y «Sin leer» (iOS, Keyla 3 Dic 2026).
+        assertEquals(0, compose.onAllNodesWithText("Servicios").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Negocios").fetchSemanticsNodes().size)
         compose.onNodeWithText("Todas").performClick()
+        // El aviso «Para empezar una conversación…» lleva a Inicio, a Negocios.
+        compose.onNodeWithTag("conexionesStartTip").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(true, com.buddy.app.features.home.inicio.InicioNav.pendingNegocios)
+            assertEquals(com.buddy.app.navigation.AppTab.Inicio, com.buddy.app.navigation.PendingTabNavigation.target.value)
+            com.buddy.app.features.home.inicio.InicioNav.pendingNegocios = false
+            com.buddy.app.navigation.PendingTabNavigation.consume()
+        }
         compose.onNodeWithTag("conexionesSearch").performTextInput("orquideas")
         assertEquals(1, compose.onAllNodesWithTag("conversationRow").fetchSemanticsNodes().size)
         compose.onNodeWithText("Hospedaje Las Orquídeas").performClick()

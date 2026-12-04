@@ -304,6 +304,8 @@ fun MySharesScreen(
     onOpen: (ApiPlaceCard) -> Unit,
     onRecommend: () -> Unit,
     onDelete: (ApiPlaceCard, (Boolean) -> Unit) -> Unit,
+    /** false: lugares de otra persona, sin Recomendar ni borrar (iOS, 3 Dic 2026). */
+    isMine: Boolean = true,
 ) {
     var items by remember { mutableStateOf<List<ApiPlaceCard>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -313,13 +315,14 @@ fun MySharesScreen(
     val list = items
     val categories = remember(list) { YoLogic.categoriesByCount(list.orEmpty()) }
     YoPage("mySharesScreen") {
-        YoTitle("Lugares que recomiendas", eyebrow = "TUS RECOMENDACIONES", onBack = onBack)
+        YoTitle(if (isMine) "Lugares que recomiendas" else "Lugares que recomienda",
+                eyebrow = if (isMine) "TUS RECOMENDACIONES" else "RECOMENDACIONES", onBack = onBack)
         if (categories.size > 1) Row(Modifier.padding(horizontal = 0.dp).horizontalScroll(rememberScrollState()),
                                       horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterPill("Todos", filter == null, { filter = null }, height = 36.dp)
             categories.forEach { c -> FilterPill(c, filter == c, { filter = c }, height = 36.dp) }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).dashed(20.dp).pressable(onRecommend)
+        if (isMine) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).dashed(20.dp).pressable(onRecommend)
                 .semantics(mergeDescendants = true) { role = Role.Button }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(48.dp).background(BuddyColor.PaleSage, CircleShape), contentAlignment = Alignment.Center) {
@@ -334,7 +337,8 @@ fun MySharesScreen(
             list == null -> Box(Modifier.fillMaxWidth().padding(top = 40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = BuddyColor.InkMuted, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
             }
-            failed -> Text("No pudimos cargar tus recomendaciones. Revisa tu conexión.", fontSize = 14.sp, color = BuddyColor.InkMuted)
+            failed -> Text(if (isMine) "No pudimos cargar tus recomendaciones. Revisa tu conexión."
+                           else "No pudimos cargar sus recomendaciones. Revisa tu conexión.", fontSize = 14.sp, color = BuddyColor.InkMuted)
             else -> YoLogic.cityGroups(list, filter).forEach { (city, places) ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(city, fontSize = 18.sp, fontWeight = Heavy, color = BuddyColor.Verde900, modifier = Modifier.semantics { heading() })
@@ -342,7 +346,7 @@ fun MySharesScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             row.forEach { p ->
                                 RecommendedPlaceTile(p, Modifier.weight(1f), loading = openingId == p.id, onOpen = { onOpen(p) },
-                                                     onLongPress = if (canDelete) ({ deleting = p }) else null)
+                                                     onLongPress = if (canDelete && isMine) ({ deleting = p }) else null)
                             }
                             if (row.size == 1) Spacer(Modifier.weight(1f))
                         }

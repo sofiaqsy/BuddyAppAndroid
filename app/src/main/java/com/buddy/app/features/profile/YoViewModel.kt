@@ -233,7 +233,8 @@ class YoViewModel @Inject constructor(
         val anteriores = _state.value.journeys
         _state.update { s -> s.copy(journeys = s.journeys.filter { it.id != journey.id }) }
         viewModelScope.launch {
-            runCatching { api.cancelTrip(journey.id) }
+            // Cada celda es un trip (/users/:id/trips): DELETE /trips/:id con su trip_id si viene (iOS, 3 Dic 2026).
+            runCatching { api.cancelTrip(journey.tripId ?: journey.id) }
                 .onSuccess { Log.d(TAG, "publicación ${journey.id.take(8)} eliminada"); persist() }
                 .onFailure {
                     Log.e(TAG, "deletePublication failed — restaurando", it)

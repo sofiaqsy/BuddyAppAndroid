@@ -57,6 +57,7 @@ import com.buddy.app.core.designsystem.components.CircleBackButton
 import com.buddy.app.core.designsystem.components.PhotoViewerDialog
 import com.buddy.app.core.designsystem.components.ViewerHeader
 import com.buddy.app.core.designsystem.components.ViewerPages
+import com.buddy.app.core.designsystem.components.photoSource
 import com.buddy.app.core.designsystem.components.rememberPhotoCapture
 import com.buddy.app.features.community.CommunityLogic
 import com.buddy.app.features.community.CommunityNav
@@ -193,7 +194,9 @@ fun PlaceCommunityScreen(route: PlaceNav.CommunityRoute, onClose: () -> Unit) {
     fallback?.let { v ->
         val pages = remember(v.journeyId) { ViewerPages.make(listOf(v.photos)) }
         PhotoViewerDialog(pages = pages, startPage = 0, onDismiss = { fallback = null },
-                          headerFor = { ViewerHeader(title = v.traveler?.fullName ?: "Viajero", avatarUrl = v.traveler?.avatarUrl) })
+                          headerFor = { ViewerHeader(title = v.traveler?.fullName ?: "Viajero", avatarUrl = v.traveler?.avatarUrl) },
+                          // Crece desde la foto tocada y vuelve a ella (iOS PhotoFrames, 3 Dic 2026).
+                          sourceKey = { "placeCommunity|${v.journeyId}" })
     }
 }
 
@@ -206,7 +209,7 @@ private fun PostCard(v: ApiGalleryVisit, width: Dp, opening: Boolean, onClick: (
             .testTag("placeCommunityCard"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).photoSource("placeCommunity|${v.journeyId}")) {
             SubcomposeAsyncImage(
                 model = v.coverPhoto, contentDescription = null, contentScale = ContentScale.FillWidth,
                 modifier = Modifier.fillMaxWidth(),

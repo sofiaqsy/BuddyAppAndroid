@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -120,6 +121,9 @@ fun PublicationScreen(
     spotCard: com.buddy.app.core.data.model.ApiPlaceCard? = null,
     /** Recomendación: tocar el lugar abre su página (iOS PlaceDestination). */
     onOpenPlace: (com.buddy.app.core.data.model.ApiPlaceCard) -> Unit = {},
+    /** Tocar la foto o el nombre del autor abre su perfil, también el tuyo (iOS, Keyla 3 Dic 2026). */
+    onOpenProfile: (id: String, name: String?, avatarUrl: String?) -> Unit =
+        { id, name, avatar -> com.buddy.app.features.place.PlaceNav.openTraveler(id, name, avatar) },
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -215,13 +219,21 @@ fun PublicationScreen(
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CircleBackButton(onClose, label = "Volver a Comunidad")
-            PersonAvatar(journey.users?.avatarUrl, author, 40.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(author, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = listOfNotNull(place, CommunityLogic.relativeAgo(journey.createdAt)).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
             val uid = journey.users?.id ?: journey.userId
+            // Sin id de autor no hay perfil que abrir: la fila no se toca.
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                    .then(if (uid != null) Modifier.clickable(onClickLabel = "Abre el perfil", role = Role.Button) {
+                        onOpenProfile(uid, journey.users?.fullName, journey.users?.avatarUrl)
+                    } else Modifier.semantics(mergeDescendants = true) {})
+                    .testTag("publicationAuthor"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PersonAvatar(journey.users?.avatarUrl, author, 40.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(author, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = listOfNotNull(place, CommunityLogic.relativeAgo(journey.createdAt)).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = BuddyColor.InkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (uid != null && uid.lowercase() != me) FollowButton(uid)
         }
 

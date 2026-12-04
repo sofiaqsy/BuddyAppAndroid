@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,10 +67,6 @@ import com.buddy.app.features.community.Heavy
 import com.buddy.app.features.community.SeeAllPill
 import com.buddy.app.features.home.inicio.pressable
 
-/** Fondo y texto del chip de estado (iOS #FBE7DA / #8A3F14). */
-private val StatusChipBg = Color(0xFFFBE7DA)
-private val StatusChipText = Color(0xFF8A3F14)
-
 /** Borde punteado redondo (tarjetas para agregar). */
 internal fun Modifier.dashed(radius: Dp, color: Color = BuddyColor.Border, dash: Float = 6f, gap: Float = 4f): Modifier = drawBehind {
     val w = 1.5.dp.toPx()
@@ -108,7 +103,9 @@ internal fun YoHeader(onAccounts: (() -> Unit)?, onShare: () -> Unit, onSettings
 
 /**
  * Identidad abierta, sin tarjeta: foto, nombre, desde cuándo viaja, seguidores,
- * estado + Editar, y «Lo que más recomiendas».
+ * estado + Editar, y «Lo que más recomiendas». Las mismas piezas que el perfil de
+ * otra persona (iOS ProfileIdentityHeader, 3 Dic 2026): tocar la foto la abre en
+ * grande; la cámara la cambia; sin foto, tocarla también la cambia.
  */
 @Composable
 internal fun ProfileIdentity(
@@ -116,49 +113,26 @@ internal fun ProfileIdentity(
     onAvatar: () -> Unit, onStatus: () -> Unit, onEdit: () -> Unit, statusEditor: (@Composable () -> Unit)?,
 ) {
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(96.dp).clip(CircleShape).background(BuddyColor.PaleSage)
-                    .then(if (!uploading) Modifier.pressable(onAvatar) else Modifier)
-                    .semantics { contentDescription = "Cambiar foto de perfil"; role = Role.Button },
-                contentAlignment = Alignment.Center) {
-                if (user?.avatarUrl != null) AsyncImage(user.avatarUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Icon(Icons.Filled.Person, null, tint = BuddyColor.Brand, modifier = Modifier.size(40.dp))
-                if (uploading) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(user?.fullName ?: "Tú", fontSize = 24.sp, fontWeight = Heavy, letterSpacing = (-0.5).sp, color = BuddyColor.Verde900,
-                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("yoName"))
-                memberSince?.let { Text("Viajando desde $it", fontSize = 13.sp, color = BuddyColor.InkMuted) }
-                Text(YoLogic.followersText(followers), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
-                if (statusEditor == null) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.weight(1f, fill = false).height(28.dp).clip(CircleShape).background(StatusChipBg).pressable(onStatus)
-                            .semantics { contentDescription = "Editar estado" }.padding(horizontal = 11.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text(user?.bio?.takeIf { it.isNotEmpty() } ?: "Agrega tu estado", fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                             color = StatusChipText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).pressable(onEdit)
-                            .semantics(mergeDescendants = true) { contentDescription = "Editar perfil" }.padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(Icons.Filled.Edit, null, tint = BuddyColor.Verde900, modifier = Modifier.size(12.dp))
-                        Text("Editar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
-                    }
+        ProfileIdentityHeader(
+            avatarUrl = user?.avatarUrl, name = user?.fullName ?: "Tú",
+            subtitle = memberSince?.let { "Viajando desde $it" },
+            followers = followers ?: 0, uploading = uploading,
+            onEmptyAvatarTap = onAvatar, onChangePhoto = onAvatar, nameTestTag = "yoName",
+        ) {
+            if (statusEditor == null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProfileStatusPill(user?.bio?.takeIf { it.isNotEmpty() } ?: "Agrega tu estado",
+                                  Modifier.weight(1f, fill = false).clip(CircleShape).pressable(onStatus)
+                                      .semantics { contentDescription = "Editar estado" })
+                Row(Modifier.height(28.dp).clip(CircleShape).background(Color.White).pressable(onEdit)
+                        .semantics(mergeDescendants = true) { contentDescription = "Editar perfil" }.padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Filled.Edit, null, tint = BuddyColor.Verde900, modifier = Modifier.size(12.dp))
+                    Text("Editar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.Verde900)
                 }
             }
         }
         statusEditor?.invoke()
-        if (topCategories.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Lo que más recomiendas", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BuddyColor.InkMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                topCategories.forEach { c ->
-                    Box(Modifier.height(32.dp).background(Color.White, CircleShape).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BuddyColor.Verde900, maxLines = 1)
-                    }
-                }
-            }
-        }
+        ProfileTopCategoriesRow("Lo que más recomiendas", topCategories)
     }
 }
 

@@ -36,10 +36,12 @@ class BuddyFirebaseMessagingService : FirebaseMessagingService() {
         Log.d(TAG, "Notification: title=$title, body=$body, type=$type")
 
         // Show notification
-        showNotification(title, body, matchId, type, message.data["conversation_id"], message.data["farm_id"])
+        showNotification(title, body, matchId, type, message.data["conversation_id"], message.data["farm_id"],
+                         followerId = message.data["follower_id"])
     }
 
-    private fun showNotification(title: String, body: String, matchId: String?, type: String?, conversationId: String? = null, farmId: String? = null) {
+    private fun showNotification(title: String, body: String, matchId: String?, type: String?, conversationId: String? = null, farmId: String? = null,
+                                 followerId: String? = null) {
         val notificationId = Random.nextInt(1000)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -59,6 +61,8 @@ class BuddyFirebaseMessagingService : FirebaseMessagingService() {
             }
             conversationId?.let { putExtra("conversation_id", it) }
             farmId?.let { putExtra("farm_id", it) }
+            // «Empezó a seguirte»: abre el perfil de esa persona.
+            followerId?.let { putExtra("follower_id", it) }
         }
         Log.d(TAG, "showNotification: intent extras notif_type=${intent.getStringExtra("notif_type")} match_id=${intent.getStringExtra("match_id")}")
         val pendingIntent = android.app.PendingIntent.getActivity(

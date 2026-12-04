@@ -120,6 +120,10 @@ class UserProfileViewModel @Inject constructor(
             )
         }
     }
+
+    /** «Ver N»: hasta 30 lugares que recomienda; null si no hubo señal. */
+    suspend fun allShares(travelerId: String): List<ApiPlaceCard>? =
+        runCatching { api.shares(travelerId, limit = 30).items }.getOrNull()
 }
 
 /**
@@ -145,38 +149,28 @@ fun UserProfileScreen(
     previewName: String? = null,
     previewAvatarUrl: String? = null,
     onBack: () -> Unit,
-    /** A dónde llevan las acciones del perfil PROPIO. Solo se usa cuando el
-     *  perfil abierto resulta ser el mío. */
+    /** Ya no se usa: el perfil propio se abre en modo vista (3 Dic 2026). Se quita con el OK de Keyla. */
     onOpenTrips: () -> Unit = {},
     /** Un lugar que recomienda: su ficha (la misma que desde Inicio). */
     onOpenPlace: (ApiPlaceCard) -> Unit = { com.buddy.app.features.place.PlaceNav.openPlace(it) },
     vm: UserProfileViewModel = hiltViewModel(),
     sessionVm: com.buddy.app.features.authentication.SessionViewModel = hiltViewModel(),
 ) {
-    // MI PERFIL NO SE MIRA, SE EDITA
-    //
-    // El perfil público es de solo lectura a propósito: sobre otra persona no
-    // hay nada que hacer salvo ver lo que aportó. Pero se llega a él tocando
-    // caras —comunidad viva, historias, buddies de un lugar— y una de esas
-    // caras puede ser la propia. Ahí la misma pantalla se vuelve una versión
-    // recortada de algo que sí es tuyo: sin cambiar el avatar, sin bio, sin
-    // gestionar tu perfil de buddy.
-    //
-    // Así que si el perfil es el mío, es el mío: la pantalla del tab Yo, la de
-    // verdad.
+    // Tu propio perfil también se abre aquí, en modo vista: como lo ven los demás (iOS
+    // TravelerProfileView, Keyla 3 Dic 2026). Antes se cambiaba a la pantalla de Yo.
     val session by sessionVm.session.collectAsState()
-    if (session?.travelerId == travelerId) {
-        YoScreen(onOpenTrips = onOpenTrips)
-        return
-    }
+    val isMe = session?.travelerId?.equals(travelerId, ignoreCase = true) == true
 
     LaunchedEffect(travelerId) { vm.cargar(travelerId) }
     val state = vm.state
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val nombre = com.buddy.app.features.community.CommunityLogic.capitalized(state.user?.fullName ?: previewName)
+    var showAllShares by remember { mutableStateOf(false) }
 
-    // Perfil de otro viajero como iOS TravelerProfileView (1-3 Dic 2026): quién es, Seguir,
-    // los lugares que recomienda y sus publicaciones, que abren la misma Publicación de siempre.
+    // Perfil de otro viajero como iOS TravelerProfileView (3 Dic 2026): el mismo encabezado que
+    // Yo (foto que se abre en grande, nombre, desde cuándo viaja, estado y Seguir), «Lo que más
+    // recomienda», sus lugares sin Recomendar ni borrar y sus fotos, que abren la Publicación.
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(BuddyColor.Canvas)
             .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.Companion.statusBars)
@@ -186,29 +180,16 @@ fun UserProfileScreen(
         com.buddy.app.core.designsystem.components.CircleBackButton(
             onClick = onBack, label = "Volver", modifier = Modifier.padding(start = Spacing.edge, top = 8.dp))
 
-        // ── Cabecera: foto, nombre, una línea de contexto y Seguir ──
-        Column(Modifier.padding(horizontal = Spacing.edge), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Box(Modifier.size(88.dp).clip(CircleShape).background(BuddyColor.PaleSage), contentAlignment = Alignment.Center) {
-                    val avatar = state.user?.avatarUrl ?: previewAvatarUrl
-                    if (avatar != null) AsyncImage(model = avatar, contentDescription = null, contentScale = ContentScale.Crop,
-                                                   modifier = Modifier.fillMaxSize())
-                    else Text(nombre.take(1).uppercase(), fontSize = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                              color = BuddyColor.Brand)
+        Box(Modifier.padding(horizontal = Spacing.edge)) {
+            ProfileIdentityHeader(
+                avatarUrl = state.user?.avatarUrl ?: previewAvatarUrl, name = nombre,
+                subtitle = subtitleLine(state.user), followers = null, nameTestTag = "travelerName",
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.user?.bio?.takeIf { it.isNotBlank() }?.let { ProfileStatusPill(it, Modifier.weight(1f, fill = false)) }
+                    // Seguir: no en el propio perfil ni para invitados.
+                    if (session?.isVerified == true && !isMe) com.buddy.app.features.community.FollowButton(travelerId, compact = true)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(nombre, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = BuddyColor.Ink,
-                         maxLines = 2, modifier = Modifier.semantics { heading() })
-                    subtitleLine(state.user)?.let { Text(it, style = BuddyType.Caption1, color = BuddyColor.InkMuted) }
-                    // Seguir: no en el propio perfil (ese es Yo) ni para invitados.
-                    if (session?.isVerified == true) Box(Modifier.padding(top = 6.dp)) {
-                        com.buddy.app.features.community.FollowButton(travelerId)
-                    }
-                }
-            }
-            // Texto plano, sin tarjeta: en un perfil ajeno no se edita (Keyla, 20 Nov 2026).
-            state.user?.bio?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = BuddyType.Callout, color = BuddyColor.Ink, modifier = Modifier.fillMaxWidth())
             }
         }
 
@@ -227,20 +208,24 @@ fun UserProfileScreen(
                 }
             }
             else -> {
-                if (state.shares.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    SectionHeader("Lugares que recomienda", state.shares.size)
-                    // La misma tarjeta de «Cerca de ti» en Inicio; abre el lugar, como en Yo.
+                ProfileTopCategoriesRow("Lo que más recomienda", YoLogic.topCategories(state.shares),
+                                        Modifier.padding(horizontal = Spacing.edge))
+                // Como «Lugares que recomiendas» en Yo, sin la tarjeta Recomendar.
+                if (state.shares.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    ProfileSectionHeader("RECOMENDACIONES", "Lugares que recomienda") {
+                        if (state.shares.size > 1) com.buddy.app.features.community.SeeAllPill(
+                            onClick = { showAllShares = true },
+                            label = "Ver los ${state.shares.size} lugares que recomienda", title = "Ver ${state.shares.size}")
+                    }
                     LazyRow(contentPadding = PaddingValues(horizontal = Spacing.edge), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(state.shares, key = { it.id }) { lugar ->
-                            Box(Modifier.clickable { onOpenPlace(lugar) }) {
-                                com.buddy.app.features.home.inicio.PlaceCard(card = lugar, large = false, tall = true)
-                            }
+                            RecommendedPlaceTile(lugar, Modifier.width(168.dp), loading = false, onOpen = { onOpenPlace(lugar) }, onLongPress = null)
                         }
                     }
                 }
-                if (state.journeys.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    SectionHeader("Publicaciones", state.journeys.size)
-                    // Estándar de publicaciones (Keyla, 1 Dic 2026): todo trip abre Publicación.
+                // La misma grilla de fotos que Yo. Estándar de publicaciones: todo abre Publicación.
+                if (state.journeys.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    ProfileSectionHeader(null, "Fotos")
                     ProfileTripsGrid(
                         journeys = state.journeys, currentTrip = null, limit = null, onAdd = null, onCancelTrip = {},
                         onOpen = { j ->
@@ -260,12 +245,22 @@ fun UserProfileScreen(
         }
         Spacer(Modifier.height(40.dp))
     }
+    // «Ver N»: todos sus lugares, por ciudad, encima del perfil (iOS MySharesView isMine: false).
+    if (showAllShares) {
+        androidx.activity.compose.BackHandler { showAllShares = false }
+        MySharesScreen(
+            load = { vm.allShares(travelerId) }, openingId = null, canDelete = false,
+            onBack = { showAllShares = false }, onOpen = onOpenPlace, onRecommend = {},
+            onDelete = { _, done -> done(false) }, isMine = false,
+        )
+    }
+    }
 }
 
 /** «Buddy en Villa Rica» o, si no es buddy, desde cuándo viaja (iOS subtitleLine). */
 private fun subtitleLine(user: ApiUser?): String? {
     user?.buddyProfile?.let { bp -> return bp.destination?.name?.let { "Buddy en $it" } ?: "Buddy" }
-    return user?.memberSince?.let { mesDeAlta(it) }?.let { "Viaja con Buddy desde $it" }
+    return user?.memberSince?.let { mesDeAlta(it) }?.let { "Viajando desde ${it.lowercase()}" }
 }
 
 /** Quién es como buddy: si está disponible, dónde y a cuánta gente ha ayudado. */

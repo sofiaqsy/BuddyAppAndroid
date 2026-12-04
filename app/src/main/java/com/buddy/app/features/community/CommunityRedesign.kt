@@ -245,24 +245,33 @@ internal fun CityRow(
 
 /** Botón Seguir / Siguiendo (iOS FollowButton). Cambia al instante; si falla, «Sin conexión». */
 @Composable
-internal fun FollowButton(travelerId: String) {
+internal fun FollowButton(
+    travelerId: String,
+    /** Píldora de 28, como Editar en Yo (perfil de otra persona, iOS 3 Dic 2026). */
+    compact: Boolean = false,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var failed by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) { if (!FollowStore.loaded) FollowStore.load(ctx) }
     val on = FollowStore.isFollowing(travelerId)
-    Box(Modifier.defaultMinSize(minHeight = 48.dp).clickable(role = Role.Button) {
+    // Compacta: sin el alto mínimo de 48 para no estirar la fila del encabezado; Compose ya
+    // amplía la zona de toque de lo que mide menos de 48.
+    Box(Modifier.then(if (compact) Modifier.clip(CircleShape) else Modifier.defaultMinSize(minHeight = 48.dp))
+            .clickable(role = Role.Button) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             scope.launch { failed = !FollowStore.toggle(ctx, travelerId) }
-        }.semantics { contentDescription = if (on) "Siguiendo. Toca para dejar de seguir" else "Seguir" },
+        }.semantics { contentDescription = if (on) "Siguiendo. Toca para dejar de seguir" else "Seguir" }
+            .testTag("followButton"),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.height(40.dp)
+        Box(Modifier.height(if (compact) 28.dp else 40.dp)
                 .background(if (on) Color.White else BuddyColor.Verde900, CircleShape)
                 .then(if (on) Modifier.border(1.dp, BuddyColor.Border, CircleShape) else Modifier)
-                .padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+                .padding(horizontal = if (compact) 12.dp else 22.dp), contentAlignment = Alignment.Center) {
             Text(if (failed) "Sin conexión" else if (on) "Siguiendo" else "Seguir",
-                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (on) BuddyColor.Verde900 else Color.White)
+                 fontSize = if (compact) 13.sp else 15.sp, fontWeight = if (compact) FontWeight.Bold else FontWeight.SemiBold,
+                 color = if (on) BuddyColor.Verde900 else Color.White)
         }
     }
 }

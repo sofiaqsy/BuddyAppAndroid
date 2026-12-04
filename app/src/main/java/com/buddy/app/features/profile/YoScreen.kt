@@ -425,7 +425,7 @@ fun YoScreen(
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.deletePublication(target); deletePublicationTarget = null }) {
-                    Text("Eliminar publicación", color = BuddyColor.ErrorRed, style = BuddyType.FootnoteBold)
+                    Text("Eliminar", color = BuddyColor.ErrorRed, style = BuddyType.FootnoteBold)
                 }
             },
             dismissButton = {
@@ -1064,7 +1064,7 @@ private fun OwnedTripCell(
         )
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             DropdownMenuItem(
-                text = { Text("Eliminar publicación", color = BuddyColor.ErrorRed, style = BuddyType.Body) },
+                text = { Text("Eliminar", color = BuddyColor.ErrorRed, style = BuddyType.Body) },
                 onClick = { showMenu = false; onDeleteRequest() },
             )
         }

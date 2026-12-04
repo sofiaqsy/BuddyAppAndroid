@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -186,7 +188,13 @@ private fun ConversationRow(c: BizConversation, asBusiness: Boolean, onClick: ()
 /** Cómo empezar una conversación nueva (borde punteado, como el diseño). */
 @Composable
 private fun StartTip() {
+    // Tocar el aviso lleva a Inicio, a la sección Negocios (iOS, Keyla 3 Dic 2026).
     Row(Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClickLabel = "Abre Negocios en Inicio", role = androidx.compose.ui.semantics.Role.Button) {
+                com.buddy.app.features.home.inicio.InicioNav.openNegocios()
+            }
+            .testTag("conexionesStartTip")
             .drawBehind {
                 val w = 1.5.dp.toPx()
                 drawRoundRect(TipBorder, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w),

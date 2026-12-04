@@ -193,7 +193,25 @@ fun InicioRows(
     // Tocar Inicio otra vez sube al principio (iOS, 24 Nov 2026).
     androidx.compose.runtime.LaunchedEffect(reselectToken) { if (reselectToken > 0) listState.animateScrollToItem(0) }
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 200.dp.roundToPx() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Desde Conexiones («Para empezar una conversación…»): baja a Negocios, con su título bajo
+    // la hora (iOS pendingInicioNegocios, 3 Dic 2026). Negocios es lo primero de la hoja blanca
+    // (72 dp bajo su borde); el índice cuenta los elementos de la lista de abajo, en su orden.
+    val sheetIndex = 1 + (if (locationPrompt != null) 1 else 0) + (if (activeBuddyName != null) 1 else 0) +
+                     (if (shortcuts.isNotEmpty()) 1 else 0) + (if (tourist.isNotEmpty()) 1 else 0)
+    val canShowNegocios = cards.isNotEmpty() && nearby.isNotEmpty()
+    // Se lee con snapshotFlow y no como clave: apagar la señal reiniciaba el efecto y cortaba el desplazamiento.
+    androidx.compose.runtime.LaunchedEffect(canShowNegocios, sheetIndex) {
+        if (!canShowNegocios) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { InicioNav.pendingNegocios }.collect { go ->
+            if (!go) return@collect
+            InicioNav.pendingNegocios = false
+            kotlinx.coroutines.delay(450)   // después del cambio de pestaña
+            val offset = with(density) { (72.dp - topInset - 12.dp).coerceAtLeast(0.dp).roundToPx() }
+            listState.animateScrollToItem(sheetIndex, offset)
+        }
+    }
+    val gonePx = with(density) { 200.dp.roundToPx() }
     val heroGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > gonePx } }
     androidx.compose.runtime.LaunchedEffect(heroGone) { InicioChrome.headerVisible = !heroGone }
     val headerName = if (showingMyCity) myCity ?: "Tu ubicación"
